@@ -5,8 +5,14 @@ saved in that browser's `localStorage` (no account, no server).
 
 ## Features
 
-- **Quick capture** — type a task, press Enter. It's in.
+- **Quick capture** — type a task, press Enter. It's in. Don't worry about the
+  date — you can move it later.
+- **Reschedule anytime** — every task row shows its date as a button; click it to
+  pick a new day and the task moves there (carrying its subtasks and anything
+  linked after it along).
 - **Statuses** — To do · Ongoing · Carry over · Done. Filter by any of them.
+  A done task keeps its text fully legible — the filled checkmark is the only
+  cue, no strikethrough.
 - **Scopes** — tag a task as a Day, Week, or Month goal.
 - **Auto carry-over** — a task marked *Carry over* that you didn't finish is pulled
   forward to today the next time you open the app, so it never gets lost.
@@ -18,6 +24,10 @@ saved in that browser's `localStorage` (no account, no server).
   moves cohesively — like a mini project timeline. The editor shows how many
   linked tasks a date change will move, lists what the task *unblocks*, and
   blocks links that would form a cycle. A ⛓ badge marks linked tasks.
+- **Subtasks** — in a task's editor, set it as *part of* a parent task. Moving the
+  parent moves its subtasks with it. When a parent's subtasks fall on different
+  days, the parent shows as a **bar spanning that whole range** across the
+  calendar, so a multi-day effort reads at a glance.
 - **Two views**
   - **List** — the day in focus up top, week and month goals below.
   - **Calendar** with **Day / Week / Month** toggle — the month grid has a

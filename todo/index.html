@@ -65,12 +65,18 @@ header.top a.home:hover { color: var(--brass); }
 .group h3 .count { color: var(--brass-dim); font-weight: 600; }
 .task { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: 9px; padding: 11px 13px; margin-bottom: 8px; transition: border-color .12s; }
 .task:hover { border-color: var(--line2); }
-.task .box { width: 20px; height: 20px; flex: 0 0 20px; border: 2px solid var(--line2); border-radius: 6px; background: none; display: grid; place-items: center; color: transparent; font-size: 13px; }
+.task .box { width: 20px; height: 20px; flex: 0 0 20px; border: 2px solid var(--line2); border-radius: 6px; background: none; display: flex; align-items: center; justify-content: center; padding: 0; }
+.task .box svg { width: 13px; height: 13px; display: block; fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .task .box:hover { border-color: var(--brass); }
-.task.done .box { background: var(--done); border-color: var(--done); color: #eafff0; }
+.task.done .box { background: var(--done); border-color: var(--done); }
+.task.done .box svg { stroke: #eafff0; }
 .task .body { flex: 1; min-width: 0; }
 .task .ttl { font-weight: 500; word-break: break-word; }
-.task.done .ttl { text-decoration: line-through; color: var(--muted); }
+.task.done .ttl { color: var(--fg); }            /* done = checkmark only; keep the text legible */
+.task.is-sub { margin-left: 20px; }
+.task .datebtn { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); border-radius: 7px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
+.task .datebtn:hover { color: var(--fg); border-color: var(--brass-dim); }
+.task input.dateedit { background: var(--panel2); border: 1px solid var(--brass-dim); border-radius: 7px; padding: 1px 6px; font-size: 12px; color: var(--fg); }
 .task .meta { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 3px; font-size: 12px; color: var(--muted); }
 .task .badge { padding: 2px 8px; border-radius: 20px; border: 1px solid var(--line2); font-size: 11px; }
 .task .badge.scope { }
@@ -103,7 +109,10 @@ header.top a.home:hover { color: var(--brass); }
 .cell.today .dnum { color: #1b1403; background: var(--brass); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; font-weight: 600; }
 .cell .density { position: absolute; inset: 0; pointer-events: none; }
 .cell .evt { font-size: 11.5px; line-height: 1.3; padding: 2px 6px; border-radius: 5px; background: var(--panel2); border-left: 3px solid var(--brass); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; z-index: 1; }
-.cell .evt.done { opacity: .5; text-decoration: line-through; }
+.cell .evt.done { opacity: .62; }                 /* done = dimmed, not struck through */
+.cell .spanbar { font-size: 11px; line-height: 1.3; padding: 2px 6px; border-radius: 5px; background: rgba(220,170,74,.14); border-left: 3px solid var(--brass); color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; z-index: 1; cursor: pointer; }
+.cell .spanbar.mid { border-radius: 0; }
+.cell .spanbar.done { opacity: .62; }
 .cell .more { font-size: 11px; color: var(--muted); position: relative; z-index: 1; }
 
 /* day detail panel */
@@ -302,7 +311,8 @@ function addTask(title) {
     scope: $("#addScope").value,
     date: $("#addDate").value || todayISO(),
     cat: $("#addCat").value,
-    dependsOn: [],              // reserved for pass 2 (dependency links)
+    dependsOn: [],              // dependency-chain predecessors
+    parentId: null,             // subtask parent, if any
     createdAt: Date.now()
   });
   save(); render();
@@ -317,33 +327,48 @@ function toggleDone(id) {
 }
 function delTask(id) {
   state.tasks = state.tasks.filter(x => x.id !== id);
-  for (const t of state.tasks) if (t.dependsOn) t.dependsOn = t.dependsOn.filter(d => d !== id);
+  for (const t of state.tasks) {
+    if (t.dependsOn) t.dependsOn = t.dependsOn.filter(d => d !== id);
+    if (t.parentId === id) t.parentId = null;   // orphan its subtasks rather than delete them
+  }
   save(); render();
 }
 function catOf(id) { return state.cats.find(c => c.id === id) || { name: "—", color: "#6a7088" }; }
 
-/* ---------- dependency chain ----------
-   T.dependsOn = [predecessor ids]. If P is a predecessor of T, then T is a
-   successor of P: pushing P's date shifts T (and T's successors) by the same
-   amount, so a linked chain moves cohesively. */
+/* ---------- relationships: dependency chains + subtasks ----------
+   • T.dependsOn = [predecessor ids]: if P precedes T, T is a successor of P.
+   • T.parentId  = parent id: T is a subtask of its parent.
+   Moving a task shifts everything DOWNSTREAM of it — its dependency successors
+   AND its subtasks (recursively) — by the same number of days, so a chain or a
+   parent-with-subtasks moves cohesively. */
 function successorsOf(id) { return state.tasks.filter(t => (t.dependsOn || []).includes(id)); }
-function collectChain(id) {                 // all downstream successor ids, cycle-safe
+function childrenOf(id)   { return state.tasks.filter(t => t.parentId === id); }
+function downstreamOf(id) {                  // successor + subtask ids, transitive, cycle-safe
   const seen = new Set(), out = [], stack = [id];
   while (stack.length) {
-    for (const s of successorsOf(stack.pop())) {
-      if (!seen.has(s.id)) { seen.add(s.id); out.push(s.id); stack.push(s.id); }
+    const cur = stack.pop();
+    for (const t of [...successorsOf(cur), ...childrenOf(cur)]) {
+      if (!seen.has(t.id)) { seen.add(t.id); out.push(t.id); stack.push(t.id); }
     }
   }
   return out;
 }
-function cascadeShift(id, deltaDays) {       // move everything after `id` by deltaDays
+function shiftDownstream(id, deltaDays) {     // move everything downstream of `id`
   if (!deltaDays) return 0;
-  const ids = collectChain(id);
+  const ids = downstreamOf(id);
   for (const sid of ids) {
     const t = state.tasks.find(x => x.id === sid);
     if (t) t.date = iso(new Date(parseISO(t.date).getTime() + deltaDays * DAY));
   }
   return ids.length;
+}
+function moveTaskTo(id, newISO) {             // quick reschedule, carrying downstream along
+  const tk = state.tasks.find(x => x.id === id); if (!tk) return;
+  const delta = Math.round((parseISO(newISO) - parseISO(tk.date)) / DAY);
+  if (!delta) return;
+  tk.date = newISO;
+  shiftDownstream(id, delta);
+  save(); render();
 }
 
 /* ---------- helpers ---------- */
@@ -457,21 +482,48 @@ function renderList(host) {
   }
 }
 
+function rescheduleControl(tk) {
+  // date shown as a button; click it to pick a new date and move the task (+ its downstream)
+  const wrap = el("span");
+  function showBtn() {
+    wrap.innerHTML = "";
+    wrap.appendChild(el("button", { class: "datebtn", title: "Move to another date",
+      text: fmtDay(parseISO(tk.date)) + " ▾",
+      onclick: (e) => { e.stopPropagation(); showInput(); } }));
+  }
+  function showInput() {
+    wrap.innerHTML = "";
+    const inp = el("input", { class: "dateedit", type: "date", value: tk.date,
+      onclick: (e) => e.stopPropagation(),
+      onchange: (e) => { if (e.target.value) moveTaskTo(tk.id, e.target.value); },
+      onblur: showBtn });
+    wrap.appendChild(inp);
+    inp.focus();
+    if (inp.showPicker) { try { inp.showPicker(); } catch (e) {} }
+  }
+  showBtn();
+  return wrap;
+}
+
 function taskRow(tk) {
   const cat = catOf(tk.cat);
-  const row = el("div", { class: "task" + (tk.status === "done" ? " done" : "") });
+  const row = el("div", { class: "task" + (tk.status === "done" ? " done" : "") + (tk.parentId ? " is-sub" : "") });
   row.style.borderLeftColor = cat.color;
 
-  const box = el("button", { class: "box", title: "Toggle done", "aria-label": "Toggle done", onclick: () => toggleDone(tk.id), text: "✓" });
+  const box = el("button", { class: "box", title: "Toggle done", "aria-label": "Toggle done", onclick: () => toggleDone(tk.id) });
+  box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
   row.appendChild(box);
 
   const body = el("div", { class: "body" });
-  body.appendChild(el("div", { class: "ttl", title: "Edit & link", onclick: () => openEditor(tk.id), text: tk.title }));
+  body.appendChild(el("div", { class: "ttl", title: "Edit, move & link", onclick: () => openEditor(tk.id), text: tk.title }));
   const meta = el("div", { class: "meta" });
   meta.appendChild(el("span", { class: "catdot" , style: "background:"+cat.color }));
   meta.appendChild(el("span", { text: cat.name }));
   meta.appendChild(el("span", { class: "badge scope", text: tk.scope[0].toUpperCase()+tk.scope.slice(1) }));
-  meta.appendChild(el("span", { text: fmtDay(parseISO(tk.date)) }));
+  meta.appendChild(rescheduleControl(tk));
+  if (tk.parentId) { const p = state.tasks.find(x => x.id === tk.parentId); if (p) meta.appendChild(el("span", { class: "link", title: "Subtask of " + p.title, text: "↳ " + p.title })); }
+  const kids = childrenOf(tk.id);
+  if (kids.length) meta.appendChild(el("span", { class: "link", title: "Has subtasks", text: "⊞ " + kids.length + " subtask" + (kids.length > 1 ? "s" : "") }));
   const linked = (tk.dependsOn || []).length + successorsOf(tk.id).length;
   if (linked) meta.appendChild(el("span", { class: "link", title: "Part of a linked chain", text: "⛓ linked" }));
   body.appendChild(meta);
@@ -491,10 +543,26 @@ function taskRow(tk) {
 function evtEl(tk) {
   const cat = catOf(tk.cat);
   const ev = el("div", { class: "evt" + (tk.status === "done" ? " done" : ""), text: tk.title,
-    title: "Edit & link",
+    title: "Edit, move & link",
     onclick: (e) => { e.stopPropagation(); openEditor(tk.id); } });
   ev.style.borderLeftColor = cat.color;
   return ev;
+}
+
+/* A parent whose subtasks fall on different days spans that whole range.
+   Returns the span bars to draw, plus the ids to NOT draw as single-day events. */
+function computeSpans(vis) {
+  const spans = [], spanned = new Set();
+  for (const p of vis) {
+    const kids = vis.filter(t => t.parentId === p.id);
+    if (!kids.length) continue;
+    const dates = [p.date, ...kids.map(k => k.date)].sort();
+    const start = dates[0], end = dates[dates.length - 1];
+    if (start === end) continue;              // all on one day → render normally
+    spans.push({ id: p.id, title: p.title, color: catOf(p.cat).color, start, end, done: p.status === "done" });
+    spanned.add(p.id);
+  }
+  return { spans, spanned };
 }
 
 function renderCalendar(host) {
@@ -510,8 +578,10 @@ function renderCalendar(host) {
   cal.appendChild(dow);
 
   const grid = el("div", { class: "grid" });
+  const vis = state.tasks.filter(passStatus);
+  const { spans, spanned } = computeSpans(vis);
   const byDay = {};
-  for (const tk of state.tasks) { if (!passStatus(tk)) continue; (byDay[tk.date] ||= []).push(tk); }
+  for (const tk of vis) { if (spanned.has(tk.id)) continue; (byDay[tk.date] ||= []).push(tk); }
   const tISO = todayISO();
   let maxCount = 1;
   for (const k in byDay) maxCount = Math.max(maxCount, byDay[k].length);
@@ -535,6 +605,16 @@ function renderCalendar(host) {
       cell.appendChild(dn);
     } else {
       cell.appendChild(el("div", { class: "dnum", text: String(d.getDate()) }));
+    }
+    // multi-day parent spans covering this day (title shown on the start day)
+    for (const sp of spans) {
+      if (key < sp.start || key > sp.end) continue;
+      const isStart = key === sp.start;
+      const bar = el("div", { class: "spanbar" + (isStart ? "" : " mid") + (sp.done ? " done" : ""),
+        title: sp.title, text: isStart ? sp.title : " ",
+        onclick: (e) => { e.stopPropagation(); openEditor(sp.id); } });
+      bar.style.borderLeftColor = sp.color;
+      cell.appendChild(bar);
     }
     const show = isWeek ? list : list.slice(0, 3);
     for (const tk of show) cell.appendChild(evtEl(tk));
@@ -578,14 +658,14 @@ function openDay(key) {
 function openEditor(id) {
   const tk = state.tasks.find(x => x.id === id); if (!tk) return;
   const orig = { date: tk.date };
-  const draft = { title: tk.title, cat: tk.cat, scope: tk.scope, date: tk.date, dependsOn: [...(tk.dependsOn || [])] };
-  const chainCount = collectChain(id).length;   // successors that move when this date moves
+  const draft = { title: tk.title, cat: tk.cat, scope: tk.scope, date: tk.date, dependsOn: [...(tk.dependsOn || [])], parentId: tk.parentId || null };
+  const downCount = downstreamOf(id).length;    // successors + subtasks that move when this date moves
 
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) close(); } });
   function close() { if (scrim.parentNode) document.body.removeChild(scrim); }
   const m = el("div", { class: "modal" });
   m.appendChild(el("h2", { text: "Edit task" }));
-  m.appendChild(el("p", { class: "sub", text: "Change details, push the date, or link it into a chain." }));
+  m.appendChild(el("p", { class: "sub", text: "Change details, move the date, make it a subtask, or link it into a chain." }));
 
   // title
   const f1 = el("div", { class: "ed-field" });
@@ -615,8 +695,8 @@ function openEditor(id) {
   function bump(days) { draft.date = iso(new Date(parseISO(draft.date).getTime() + days * DAY)); dateInput.value = draft.date; drawNote(); }
   function drawNote() {
     const delta = Math.round((parseISO(draft.date) - parseISO(orig.date)) / DAY);
-    note.textContent = (delta && chainCount)
-      ? ("Moves " + chainCount + " task" + (chainCount > 1 ? "s" : "") + " linked after this by " + Math.abs(delta) + " day" + (Math.abs(delta) > 1 ? "s" : "") + " too.")
+    note.textContent = (delta && downCount)
+      ? ("Also moves " + downCount + " task" + (downCount > 1 ? "s" : "") + " linked after or nested under this, by " + Math.abs(delta) + " day" + (Math.abs(delta) > 1 ? "s" : "") + ".")
       : "";
   }
   const pushRow = el("div", { class: "addlink", style: "margin-top:8px" });
@@ -626,6 +706,21 @@ function openEditor(id) {
   fd.appendChild(pushRow);
   fd.appendChild(note);
   m.appendChild(fd);
+
+  // parent (make this a subtask of another task)
+  const fpar = el("div", { class: "ed-field" });
+  fpar.appendChild(el("label", { text: "Part of — a parent task (moves this when it moves)" }));
+  const parSel = el("select", { onchange: (e) => draft.parentId = e.target.value || null });
+  parSel.appendChild(el("option", { value: "", text: "— none (top-level task) —" }));
+  const downSet = new Set(downstreamOf(id));   // can't nest under own successor/subtask (cycle)
+  for (const t of state.tasks) {
+    if (t.id === id || downSet.has(t.id)) continue;
+    const o = el("option", { value: t.id, text: t.title + "  (" + fmtDay(parseISO(t.date)) + ")" });
+    if (draft.parentId === t.id) o.selected = true;
+    parSel.appendChild(o);
+  }
+  fpar.appendChild(parSel);
+  m.appendChild(fpar);
 
   // predecessors (what must come first)
   const fp = el("div", { class: "ed-field" });
@@ -646,7 +741,7 @@ function openEditor(id) {
   const candSel = el("select");
   function drawCandidates() {
     candSel.innerHTML = "";
-    const descendants = new Set(collectChain(id));   // can't depend on own successors (would cycle)
+    const descendants = new Set(downstreamOf(id));   // can't depend on own successors/subtasks (would cycle)
     const opts = state.tasks.filter(t => t.id !== id && !draft.dependsOn.includes(t.id) && !descendants.has(t.id));
     candSel.appendChild(el("option", { value: "", text: opts.length ? "Choose a task…" : "No eligible tasks" }));
     for (const t of opts) candSel.appendChild(el("option", { value: t.id, text: t.title + "  (" + fmtDay(parseISO(t.date)) + ")" }));
@@ -655,6 +750,17 @@ function openEditor(id) {
   addRow.appendChild(el("button", { type: "button", text: "Link", onclick: () => { if (candSel.value) { draft.dependsOn.push(candSel.value); drawChips(); drawCandidates(); } } }));
   fp.appendChild(addRow);
   m.appendChild(fp);
+
+  // subtasks (read-only)
+  const kids = childrenOf(id);
+  if (kids.length) {
+    const fk = el("div", { class: "ed-field" });
+    fk.appendChild(el("label", { text: "Subtasks (move with this)" }));
+    const kc = el("div", { class: "chipset" });
+    for (const k of kids) kc.appendChild(el("span", { class: "linkchip ghost-chip", text: k.title + "  ·  " + fmtDay(parseISO(k.date)) }));
+    fk.appendChild(kc);
+    m.appendChild(fk);
+  }
 
   // successors (read-only)
   const succ = successorsOf(id);
@@ -672,10 +778,10 @@ function openEditor(id) {
   const row2 = el("div", { class: "row2" });
   row2.appendChild(el("button", { class: "primary", text: "Save", onclick: () => {
     tk.title = draft.title.trim() || tk.title;
-    tk.cat = draft.cat; tk.scope = draft.scope; tk.dependsOn = draft.dependsOn;
+    tk.cat = draft.cat; tk.scope = draft.scope; tk.dependsOn = draft.dependsOn; tk.parentId = draft.parentId;
     const delta = Math.round((parseISO(draft.date) - parseISO(orig.date)) / DAY);
     tk.date = draft.date;
-    if (delta) cascadeShift(id, delta);
+    if (delta) shiftDownstream(id, delta);
     save(); close(); render();
   }}));
   row2.appendChild(el("button", { class: "ghost", text: "Cancel", onclick: close }));
