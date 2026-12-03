@@ -707,9 +707,40 @@ function openEditor(id) {
   fd.appendChild(note);
   m.appendChild(fd);
 
-  // parent (make this a subtask of another task)
+  // subtasks — break this task into smaller pieces (create children directly)
+  const fk = el("div", { class: "ed-field" });
+  fk.appendChild(el("label", { text: "Subtasks — smaller pieces that move with this" }));
+  const kc = el("div", { class: "chipset" });
+  function drawKids() {
+    kc.innerHTML = "";
+    const kids = childrenOf(id);
+    if (!kids.length) { kc.appendChild(el("span", { class: "linkchip ghost-chip", text: "None yet — add one below" })); return; }
+    for (const k of kids) {
+      const chip = el("span", { class: "linkchip" }, [ k.title + "  ·  " + fmtDay(parseISO(k.date)) ]);
+      chip.appendChild(el("button", { type: "button", title: "Detach from this parent", text: "✕",
+        onclick: () => { k.parentId = null; save(); drawKids(); } }));
+      kc.appendChild(chip);
+    }
+  }
+  fk.appendChild(kc);
+  const addKid = el("div", { class: "addlink" });
+  const kidInput = el("input", { placeholder: "New subtask, then press Enter…",
+    style: "flex:1; min-width:0; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:9px 11px; color:var(--fg)",
+    onkeydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addKidNow(); } } });
+  function addKidNow() {
+    const t = kidInput.value.trim(); if (!t) return;
+    state.tasks.push({ id: cid(), title: t, status: "todo", scope: draft.scope, date: draft.date, cat: draft.cat, dependsOn: [], parentId: id, createdAt: Date.now() });
+    save(); kidInput.value = ""; drawKids(); kidInput.focus();
+  }
+  addKid.appendChild(kidInput);
+  addKid.appendChild(el("button", { type: "button", text: "Add", onclick: addKidNow }));
+  fk.appendChild(addKid);
+  drawKids();
+  m.appendChild(fk);
+
+  // parent (make this task itself a subtask of another)
   const fpar = el("div", { class: "ed-field" });
-  fpar.appendChild(el("label", { text: "Part of — a parent task (moves this when it moves)" }));
+  fpar.appendChild(el("label", { text: "Or make this a subtask of another task" }));
   const parSel = el("select", { onchange: (e) => draft.parentId = e.target.value || null });
   parSel.appendChild(el("option", { value: "", text: "— none (top-level task) —" }));
   const downSet = new Set(downstreamOf(id));   // can't nest under own successor/subtask (cycle)
@@ -750,17 +781,6 @@ function openEditor(id) {
   addRow.appendChild(el("button", { type: "button", text: "Link", onclick: () => { if (candSel.value) { draft.dependsOn.push(candSel.value); drawChips(); drawCandidates(); } } }));
   fp.appendChild(addRow);
   m.appendChild(fp);
-
-  // subtasks (read-only)
-  const kids = childrenOf(id);
-  if (kids.length) {
-    const fk = el("div", { class: "ed-field" });
-    fk.appendChild(el("label", { text: "Subtasks (move with this)" }));
-    const kc = el("div", { class: "chipset" });
-    for (const k of kids) kc.appendChild(el("span", { class: "linkchip ghost-chip", text: k.title + "  ·  " + fmtDay(parseISO(k.date)) }));
-    fk.appendChild(kc);
-    m.appendChild(fk);
-  }
 
   // successors (read-only)
   const succ = successorsOf(id);
