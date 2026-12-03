@@ -126,10 +126,47 @@ header.top a.home:hover { color: var(--brass); }
 .modal button.ghost:hover { border-color: var(--line2); }
 .modal hr { border: none; border-top: 1px solid var(--line); margin: 18px 0; }
 
+/* clickable title + link badge */
+.task .ttl { cursor: pointer; }
+.task .ttl:hover { color: var(--brass); }
+.task .link, .cell .evt { }
+.task .link { display: inline-flex; align-items: center; gap: 3px; padding: 1px 8px; border-radius: 20px; border: 1px solid var(--brass-dim); color: var(--brass); font-size: 11px; }
+
+/* calendar scope segmented control */
+.calscope { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 3px; margin-left: auto; }
+.calscope button { background: none; border: none; color: var(--muted); padding: 6px 13px; border-radius: 6px; font-size: 13px; font-weight: 500; }
+.calscope button.on { background: var(--panel2); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line2); }
+
+/* week grid: taller cells, full task list */
+.cal.week .cell { min-height: 240px; }
+.cal .cell .dnum.wk b { font-size: 15px; color: var(--fg); font-family: "Bricolage Grotesque", sans-serif; }
+.cal.week .evt { white-space: normal; }
+.cell .evt { cursor: pointer; }
+
+/* task editor fields */
+.ed-field { margin-bottom: 14px; }
+.ed-field label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 6px; }
+.ed-field input.txt, .ed-field select, .ed-field input[type=date] { width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; color: var(--fg); }
+.ed-grid { display: flex; gap: 10px; }
+.ed-grid > div { flex: 1; min-width: 0; }
+.chipset { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.linkchip { display: inline-flex; align-items: center; gap: 4px; background: var(--panel2); border: 1px solid var(--line2); border-radius: 20px; padding: 4px 6px 4px 11px; font-size: 12.5px; }
+.linkchip.ghost-chip { color: var(--muted); padding: 4px 11px; }
+.linkchip button { background: none; border: none; color: var(--muted); font-size: 13px; padding: 0 2px; line-height: 1; }
+.linkchip button:hover { color: #e06b6b; }
+.ed-note { font-size: 12px; color: var(--carry); margin-top: 7px; min-height: 15px; }
+.addlink { display: flex; gap: 6px; }
+.addlink select { flex: 1; min-width: 0; }
+.addlink button { background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; color: var(--fg); padding: 0 14px; }
+.addlink button:hover { border-color: var(--brass-dim); }
+button.danger { color: #e07b7b; border-color: #5c2b2b; }
+
 @media (max-width: 680px) {
   .cell { min-height: 72px; }
-  .cell .evt { display: none; }
-  .cell .more { display: none; }
+  .cal:not(.week) .cell .evt { display: none; }   /* month grid too tight for labels; week keeps them */
+  .cal:not(.week) .cell .more { display: none; }
+  .cal.week .cell { min-height: 150px; }
+  .cal.week .evt { font-size: 10.5px; padding: 2px 4px; }
   header.top h1 { font-size: 25px; }
 }
 </style>
@@ -183,6 +220,11 @@ header.top a.home:hover { color: var(--brass); }
     <button class="today" id="todayBtn">Today</button>
     <button class="nav" id="nextBtn" aria-label="Next">›</button>
     <span class="period" id="periodLabel"></span>
+    <div class="calscope" id="calScope" style="display:none">
+      <button data-cs="day">Day</button>
+      <button data-cs="week">Week</button>
+      <button data-cs="month" class="on">Month</button>
+    </div>
   </div>
 
   <div id="view"></div>
@@ -197,7 +239,7 @@ const DAY = 86400000;
 
 /* ---------- state ---------- */
 let state = load();
-let ui = { view: "list", statusFilter: "all", cursor: startOfDay(new Date()), selectedDay: null };
+let ui = { view: "list", statusFilter: "all", cursor: startOfDay(new Date()), selectedDay: null, calScope: "month" };
 
 function defaultState() {
   return {
@@ -273,8 +315,36 @@ function toggleDone(id) {
   const tk = state.tasks.find(x => x.id === id); if (!tk) return;
   tk.status = tk.status === "done" ? "todo" : "done"; save(); render();
 }
-function delTask(id) { state.tasks = state.tasks.filter(x => x.id !== id); save(); render(); }
+function delTask(id) {
+  state.tasks = state.tasks.filter(x => x.id !== id);
+  for (const t of state.tasks) if (t.dependsOn) t.dependsOn = t.dependsOn.filter(d => d !== id);
+  save(); render();
+}
 function catOf(id) { return state.cats.find(c => c.id === id) || { name: "—", color: "#6a7088" }; }
+
+/* ---------- dependency chain ----------
+   T.dependsOn = [predecessor ids]. If P is a predecessor of T, then T is a
+   successor of P: pushing P's date shifts T (and T's successors) by the same
+   amount, so a linked chain moves cohesively. */
+function successorsOf(id) { return state.tasks.filter(t => (t.dependsOn || []).includes(id)); }
+function collectChain(id) {                 // all downstream successor ids, cycle-safe
+  const seen = new Set(), out = [], stack = [id];
+  while (stack.length) {
+    for (const s of successorsOf(stack.pop())) {
+      if (!seen.has(s.id)) { seen.add(s.id); out.push(s.id); stack.push(s.id); }
+    }
+  }
+  return out;
+}
+function cascadeShift(id, deltaDays) {       // move everything after `id` by deltaDays
+  if (!deltaDays) return 0;
+  const ids = collectChain(id);
+  for (const sid of ids) {
+    const t = state.tasks.find(x => x.id === sid);
+    if (t) t.date = iso(new Date(parseISO(t.date).getTime() + deltaDays * DAY));
+  }
+  return ids.length;
+}
 
 /* ---------- helpers ---------- */
 function $(s, r=document) { return r.querySelector(s); }
@@ -319,11 +389,16 @@ function render() {
   $("#tabs").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.view === ui.view));
   $("#statusChips").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.status === ui.statusFilter));
 
-  // period label
+  // period label + calendar-scope control
   const c = ui.cursor;
-  $("#periodLabel").textContent = ui.view === "calendar"
-    ? MONTHS[c.getMonth()] + " " + c.getFullYear()
-    : "";
+  const calEl = $("#calScope");
+  calEl.style.display = ui.view === "calendar" ? "inline-flex" : "none";
+  calEl.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.cs === ui.calScope));
+  $("#periodLabel").textContent =
+    ui.view !== "calendar" ? "" :
+    ui.calScope === "month" ? MONTHS[c.getMonth()] + " " + c.getFullYear() :
+    ui.calScope === "week"  ? weekLabel(c) :
+    fmtDay(c);
 
   const host = $("#view"); host.innerHTML = "";
   if (ui.view === "list") renderList(host);
@@ -391,12 +466,14 @@ function taskRow(tk) {
   row.appendChild(box);
 
   const body = el("div", { class: "body" });
-  body.appendChild(el("div", { class: "ttl", text: tk.title }));
+  body.appendChild(el("div", { class: "ttl", title: "Edit & link", onclick: () => openEditor(tk.id), text: tk.title }));
   const meta = el("div", { class: "meta" });
   meta.appendChild(el("span", { class: "catdot" , style: "background:"+cat.color }));
   meta.appendChild(el("span", { text: cat.name }));
   meta.appendChild(el("span", { class: "badge scope", text: tk.scope[0].toUpperCase()+tk.scope.slice(1) }));
   meta.appendChild(el("span", { text: fmtDay(parseISO(tk.date)) }));
+  const linked = (tk.dependsOn || []).length + successorsOf(tk.id).length;
+  if (linked) meta.appendChild(el("span", { class: "link", title: "Part of a linked chain", text: "⛓ linked" }));
   body.appendChild(meta);
   row.appendChild(body);
 
@@ -411,55 +488,62 @@ function taskRow(tk) {
   return row;
 }
 
+function evtEl(tk) {
+  const cat = catOf(tk.cat);
+  const ev = el("div", { class: "evt" + (tk.status === "done" ? " done" : ""), text: tk.title,
+    title: "Edit & link",
+    onclick: (e) => { e.stopPropagation(); openEditor(tk.id); } });
+  ev.style.borderLeftColor = cat.color;
+  return ev;
+}
+
 function renderCalendar(host) {
+  if (ui.calScope === "day") return renderCalDay(host);
   const c = ui.cursor;
-  const first = new Date(c.getFullYear(), c.getMonth(), 1);
-  const gridStart = startOfWeek(first);
-  const cal = el("div", { class: "cal" });
+  const isWeek = ui.calScope === "week";
+  const gridStart = isWeek ? startOfWeek(c) : startOfWeek(new Date(c.getFullYear(), c.getMonth(), 1));
+  const cells = isWeek ? 7 : 42;
+
+  const cal = el("div", { class: "cal" + (isWeek ? " week" : "") });
   const dow = el("div", { class: "dow" });
   for (const d of DOW) dow.appendChild(el("span", { text: d }));
   cal.appendChild(dow);
 
   const grid = el("div", { class: "grid" });
-  // map tasks by day (filtered by status)
   const byDay = {};
-  for (const tk of state.tasks) {
-    if (!passStatus(tk)) continue;
-    (byDay[tk.date] ||= []).push(tk);
-  }
+  for (const tk of state.tasks) { if (!passStatus(tk)) continue; (byDay[tk.date] ||= []).push(tk); }
   const tISO = todayISO();
   let maxCount = 1;
   for (const k in byDay) maxCount = Math.max(maxCount, byDay[k].length);
 
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < cells; i++) {
     const d = new Date(gridStart.getTime() + i * DAY);
     const key = iso(d);
-    const list = byDay[key] || [];
-    const oom = !sameMonth(d, c);
+    const list = (byDay[key] || []).slice().sort((a,b) => a.createdAt - b.createdAt);
+    const oom = !isWeek && !sameMonth(d, c);
     const cell = el("div", { class: "cell" + (oom ? " oom" : "") + (key === tISO ? " today" : ""),
       onclick: () => openDay(key) });
-    // density heat
     if (list.length) {
       const intensity = Math.min(1, list.length / Math.max(3, maxCount));
       const heat = el("div", { class: "density" });
       heat.style.background = "linear-gradient(180deg, rgba(220,170,74," + (0.05 + intensity*0.22).toFixed(3) + "), rgba(220,170,74,0))";
       cell.appendChild(heat);
     }
-    cell.appendChild(el("div", { class: "dnum", text: String(d.getDate()) }));
-    const show = list.slice(0, 3);
-    for (const tk of show) {
-      const cat = catOf(tk.cat);
-      const ev = el("div", { class: "evt" + (tk.status === "done" ? " done" : ""), text: tk.title });
-      ev.style.borderLeftColor = cat.color;
-      cell.appendChild(ev);
+    if (isWeek) {
+      const dn = el("div", { class: "dnum wk" });
+      dn.appendChild(el("b", { text: String(d.getDate()) }));
+      cell.appendChild(dn);
+    } else {
+      cell.appendChild(el("div", { class: "dnum", text: String(d.getDate()) }));
     }
-    if (list.length > 3) cell.appendChild(el("div", { class: "more", text: "+" + (list.length - 3) + " more" }));
+    const show = isWeek ? list : list.slice(0, 3);
+    for (const tk of show) cell.appendChild(evtEl(tk));
+    if (!isWeek && list.length > 3) cell.appendChild(el("div", { class: "more", text: "+" + (list.length - 3) + " more" }));
     grid.appendChild(cell);
   }
   cal.appendChild(grid);
   host.appendChild(cal);
 
-  // day detail
   if (ui.selectedDay) {
     const list = (byDay[ui.selectedDay] || []).slice().sort((a,b)=>a.createdAt-b.createdAt);
     const panel = el("div", { class: "daypanel" });
@@ -469,11 +553,137 @@ function renderCalendar(host) {
     host.appendChild(panel);
   }
 }
+
+function renderCalDay(host) {
+  const c = ui.cursor, key = iso(c), isToday = key === todayISO();
+  const list = state.tasks.filter(t => t.date === key && passStatus(t));
+  const hero = el("div", { class: "dayhead" });
+  hero.appendChild(el("h2", { text: isToday ? "Today" : fmtDay(c) }));
+  const outstanding = list.filter(t => t.status !== "done").length;
+  if (list.length) hero.appendChild(el("span", { class: "left" + (outstanding ? "" : " clear"),
+    text: outstanding ? outstanding + (outstanding === 1 ? " thing to do" : " things to do") : "All done ✓" }));
+  host.appendChild(hero);
+  if (!list.length) host.appendChild(el("div", { class: "empty" }, [
+    el("b", { text: "Nothing scheduled" }), "Set the date above and jot something." ]));
+  else renderGroups(host, list);
+}
 function openDay(key) {
   ui.selectedDay = (ui.selectedDay === key ? null : key);
   // set the add-date to that day for quick entry
   if (ui.selectedDay) $("#addDate").value = key;
   render();
+}
+
+/* ---------- task editor + linking ---------- */
+function openEditor(id) {
+  const tk = state.tasks.find(x => x.id === id); if (!tk) return;
+  const orig = { date: tk.date };
+  const draft = { title: tk.title, cat: tk.cat, scope: tk.scope, date: tk.date, dependsOn: [...(tk.dependsOn || [])] };
+  const chainCount = collectChain(id).length;   // successors that move when this date moves
+
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) close(); } });
+  function close() { if (scrim.parentNode) document.body.removeChild(scrim); }
+  const m = el("div", { class: "modal" });
+  m.appendChild(el("h2", { text: "Edit task" }));
+  m.appendChild(el("p", { class: "sub", text: "Change details, push the date, or link it into a chain." }));
+
+  // title
+  const f1 = el("div", { class: "ed-field" });
+  f1.appendChild(el("label", { text: "Task" }));
+  f1.appendChild(el("input", { class: "txt", value: draft.title, oninput: (e) => draft.title = e.target.value }));
+  m.appendChild(f1);
+
+  // category + scope
+  const grid = el("div", { class: "ed-field ed-grid" });
+  const cDiv = el("div"); cDiv.appendChild(el("label", { text: "Category" }));
+  const catSel = el("select", { onchange: (e) => draft.cat = e.target.value });
+  for (const c of state.cats) { const o = el("option", { value: c.id, text: c.name }); if (c.id === draft.cat) o.selected = true; catSel.appendChild(o); }
+  cDiv.appendChild(catSel);
+  const sDiv = el("div"); sDiv.appendChild(el("label", { text: "Scope" }));
+  const scSel = el("select", { onchange: (e) => draft.scope = e.target.value });
+  for (const s of ["day","week","month"]) { const o = el("option", { value: s, text: s[0].toUpperCase()+s.slice(1) }); if (s === draft.scope) o.selected = true; scSel.appendChild(o); }
+  sDiv.appendChild(scSel);
+  grid.appendChild(cDiv); grid.appendChild(sDiv);
+  m.appendChild(grid);
+
+  // date + push
+  const fd = el("div", { class: "ed-field" });
+  fd.appendChild(el("label", { text: "Date" }));
+  const dateInput = el("input", { type: "date", value: draft.date, onchange: (e) => { draft.date = e.target.value || draft.date; drawNote(); } });
+  fd.appendChild(dateInput);
+  const note = el("div", { class: "ed-note" });
+  function bump(days) { draft.date = iso(new Date(parseISO(draft.date).getTime() + days * DAY)); dateInput.value = draft.date; drawNote(); }
+  function drawNote() {
+    const delta = Math.round((parseISO(draft.date) - parseISO(orig.date)) / DAY);
+    note.textContent = (delta && chainCount)
+      ? ("Moves " + chainCount + " task" + (chainCount > 1 ? "s" : "") + " linked after this by " + Math.abs(delta) + " day" + (Math.abs(delta) > 1 ? "s" : "") + " too.")
+      : "";
+  }
+  const pushRow = el("div", { class: "addlink", style: "margin-top:8px" });
+  pushRow.appendChild(el("button", { type: "button", text: "−1 day", onclick: () => bump(-1) }));
+  pushRow.appendChild(el("button", { type: "button", text: "+1 day", onclick: () => bump(1) }));
+  pushRow.appendChild(el("button", { type: "button", text: "+1 week", onclick: () => bump(7) }));
+  fd.appendChild(pushRow);
+  fd.appendChild(note);
+  m.appendChild(fd);
+
+  // predecessors (what must come first)
+  const fp = el("div", { class: "ed-field" });
+  fp.appendChild(el("label", { text: "Must come after — push these and this moves too" }));
+  const chips = el("div", { class: "chipset" });
+  function drawChips() {
+    chips.innerHTML = "";
+    if (!draft.dependsOn.length) { chips.appendChild(el("span", { class: "linkchip ghost-chip", text: "Not linked" })); return; }
+    for (const pid of draft.dependsOn) {
+      const p = state.tasks.find(x => x.id === pid); if (!p) continue;
+      const chip = el("span", { class: "linkchip" }, [ p.title ]);
+      chip.appendChild(el("button", { type: "button", text: "✕", onclick: () => { draft.dependsOn = draft.dependsOn.filter(x => x !== pid); drawChips(); drawCandidates(); } }));
+      chips.appendChild(chip);
+    }
+  }
+  fp.appendChild(chips);
+  const addRow = el("div", { class: "addlink" });
+  const candSel = el("select");
+  function drawCandidates() {
+    candSel.innerHTML = "";
+    const descendants = new Set(collectChain(id));   // can't depend on own successors (would cycle)
+    const opts = state.tasks.filter(t => t.id !== id && !draft.dependsOn.includes(t.id) && !descendants.has(t.id));
+    candSel.appendChild(el("option", { value: "", text: opts.length ? "Choose a task…" : "No eligible tasks" }));
+    for (const t of opts) candSel.appendChild(el("option", { value: t.id, text: t.title + "  (" + fmtDay(parseISO(t.date)) + ")" }));
+  }
+  addRow.appendChild(candSel);
+  addRow.appendChild(el("button", { type: "button", text: "Link", onclick: () => { if (candSel.value) { draft.dependsOn.push(candSel.value); drawChips(); drawCandidates(); } } }));
+  fp.appendChild(addRow);
+  m.appendChild(fp);
+
+  // successors (read-only)
+  const succ = successorsOf(id);
+  if (succ.length) {
+    const fs = el("div", { class: "ed-field" });
+    fs.appendChild(el("label", { text: "This unblocks" }));
+    const sc = el("div", { class: "chipset" });
+    for (const s of succ) sc.appendChild(el("span", { class: "linkchip ghost-chip", text: s.title }));
+    fs.appendChild(sc);
+    m.appendChild(fs);
+  }
+
+  drawChips(); drawCandidates(); drawNote();
+  m.appendChild(document.createElement("hr"));
+  const row2 = el("div", { class: "row2" });
+  row2.appendChild(el("button", { class: "primary", text: "Save", onclick: () => {
+    tk.title = draft.title.trim() || tk.title;
+    tk.cat = draft.cat; tk.scope = draft.scope; tk.dependsOn = draft.dependsOn;
+    const delta = Math.round((parseISO(draft.date) - parseISO(orig.date)) / DAY);
+    tk.date = draft.date;
+    if (delta) cascadeShift(id, delta);
+    save(); close(); render();
+  }}));
+  row2.appendChild(el("button", { class: "ghost", text: "Cancel", onclick: close }));
+  row2.appendChild(el("span", { style: "flex:1" }));
+  row2.appendChild(el("button", { class: "ghost danger", text: "Delete", onclick: () => { if (confirm("Delete “" + tk.title + "”?")) { delTask(id); close(); } } }));
+  m.appendChild(row2);
+  scrim.appendChild(m);
+  document.body.appendChild(scrim);
 }
 
 /* ---------- category manager ---------- */
@@ -536,6 +746,7 @@ $("#addDate").value = todayISO();
 $("#addForm").addEventListener("submit", (e) => { e.preventDefault(); addTask($("#addTitle").value); $("#addTitle").value = ""; });
 $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; ui.view = b.dataset.view; ui.selectedDay = null; render(); });
 $("#statusChips").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; ui.statusFilter = b.dataset.status; render(); });
+$("#calScope").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; ui.calScope = b.dataset.cs; ui.selectedDay = null; render(); });
 $("#prevBtn").addEventListener("click", () => { step(-1); });
 $("#nextBtn").addEventListener("click", () => { step(1); });
 $("#todayBtn").addEventListener("click", () => { ui.cursor = startOfDay(new Date()); ui.selectedDay = null; render(); });
@@ -546,8 +757,13 @@ $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) impor
 
 function step(dir) {
   const c = ui.cursor;
-  if (ui.view === "calendar") ui.cursor = new Date(c.getFullYear(), c.getMonth() + dir, 1);
-  else ui.cursor = new Date(c.getTime() + dir * DAY);
+  if (ui.view === "calendar") {
+    if (ui.calScope === "month")      ui.cursor = new Date(c.getFullYear(), c.getMonth() + dir, 1);
+    else if (ui.calScope === "week")  ui.cursor = new Date(c.getTime() + dir * 7 * DAY);
+    else                              ui.cursor = new Date(c.getTime() + dir * DAY);
+  } else {
+    ui.cursor = new Date(c.getTime() + dir * DAY);
+  }
   ui.selectedDay = null;
   render();
 }
