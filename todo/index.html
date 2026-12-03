@@ -81,6 +81,14 @@ header.top a.home:hover { color: var(--brass); }
 .empty { color: var(--muted); text-align: center; padding: 48px 20px; border: 1px dashed var(--line); border-radius: 12px; }
 .empty b { color: var(--fg); display: block; font-size: 16px; margin-bottom: 4px; font-family: "Bricolage Grotesque", sans-serif; }
 
+/* today hero + secondary sections */
+.dayhead { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 2px 0 16px; }
+.dayhead h2 { font: 700 24px/1 "Bricolage Grotesque", system-ui, sans-serif; margin: 0; }
+.dayhead .left { color: var(--brass); font-weight: 600; font-size: 14px; }
+.dayhead .left.clear { color: var(--done); }
+.secondary-head { display: flex; align-items: center; gap: 12px; margin: 28px 0 10px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .09em; }
+.secondary-head::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
 /* ---- calendar ---- */
 .cal { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .cal .dow { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--line); }
@@ -315,23 +323,14 @@ function render() {
   const c = ui.cursor;
   $("#periodLabel").textContent = ui.view === "calendar"
     ? MONTHS[c.getMonth()] + " " + c.getFullYear()
-    : fmtDay(c);
+    : "";
 
   const host = $("#view"); host.innerHTML = "";
   if (ui.view === "list") renderList(host);
   else renderCalendar(host);
 }
 
-function renderList(host) {
-  const items = tasksInPeriod().filter(passStatus);
-  // also pull in week & month scoped context goals for this day
-  if (!items.length) {
-    host.appendChild(el("div", { class: "empty" }, [
-      el("b", { text: "Nothing here yet" }),
-      "Add a task above, or jump to another day with ‹ ›."
-    ]));
-    return;
-  }
+function renderGroups(host, items) {
   const order = ["ongoing","carryover","todo","done"];
   const groups = {};
   for (const tk of items) (groups[tk.status] ||= []).push(tk);
@@ -342,6 +341,44 @@ function renderList(host) {
     wrap.appendChild(el("h3", {}, [ STATUS_LABEL[st], el("span", { class: "count", text: String(g.length) }) ]));
     for (const tk of g) wrap.appendChild(taskRow(tk));
     host.appendChild(wrap);
+  }
+}
+
+function renderList(host) {
+  const c = ui.cursor;
+  const all = tasksInPeriod().filter(passStatus);
+  const dayTasks   = all.filter(t => t.scope === "day");
+  const weekTasks  = all.filter(t => t.scope === "week");
+  const monthTasks = all.filter(t => t.scope === "month");
+  const isToday = iso(c) === todayISO();
+
+  // --- hero: the day in focus, front and centre ---
+  const outstanding = dayTasks.filter(t => t.status !== "done").length;
+  const hero = el("div", { class: "dayhead" });
+  hero.appendChild(el("h2", { text: isToday ? "Today" : fmtDay(c) }));
+  if (dayTasks.length) {
+    hero.appendChild(el("span", { class: "left" + (outstanding ? "" : " clear"),
+      text: outstanding ? outstanding + (outstanding === 1 ? " thing to do" : " things to do") : "All done ✓" }));
+  }
+  host.appendChild(hero);
+
+  if (!dayTasks.length) {
+    host.appendChild(el("div", { class: "empty" }, [
+      el("b", { text: isToday ? "Nothing on today — yet" : "Nothing on this day" }),
+      "Jot it in the box above and press Enter."
+    ]));
+  } else {
+    renderGroups(host, dayTasks);
+  }
+
+  // --- secondary: week & month goals, clearly set apart ---
+  if (weekTasks.length) {
+    host.appendChild(el("div", { class: "secondary-head", text: weekLabel(c) }));
+    renderGroups(host, weekTasks);
+  }
+  if (monthTasks.length) {
+    host.appendChild(el("div", { class: "secondary-head", text: MONTHS[c.getMonth()] + " goals" }));
+    renderGroups(host, monthTasks);
   }
 }
 
@@ -517,6 +554,7 @@ function step(dir) {
 
 rollCarryovers();
 render();
+$("#addTitle").focus();
 </script>
 </body>
 </html>
