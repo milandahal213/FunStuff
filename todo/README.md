@@ -24,10 +24,11 @@ saved in that browser's `localStorage` (no account, no server).
   moves cohesively — like a mini project timeline. The editor shows how many
   linked tasks a date change will move, lists what the task *unblocks*, and
   blocks links that would form a cycle. A ⛓ badge marks linked tasks.
-- **Subtasks** — in a task's editor, set it as *part of* a parent task. Moving the
-  parent moves its subtasks with it. When a parent's subtasks fall on different
-  days, the parent shows as a **bar spanning that whole range** across the
-  calendar, so a multi-day effort reads at a glance.
+- **Subtasks** — click a task to open it, then use the **Subtasks** box to type and
+  add smaller pieces under it (or, from a small task, use *"make this a subtask of…"*
+  to attach it to a parent). Moving the parent moves its subtasks with it. When a
+  parent's subtasks fall on different days, the parent shows as a **bar spanning
+  that whole range** across the calendar, so a multi-day effort reads at a glance.
 - **Two views**
   - **List** — the day in focus up top, week and month goals below.
   - **Calendar** with **Day / Week / Month** toggle — the month grid has a
