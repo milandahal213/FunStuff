@@ -50,6 +50,15 @@ header.top a.home:hover { color: var(--brass); }
 .chip.on { color: var(--fg); border-color: var(--brass-dim); background: var(--panel2); }
 .icon-btn { background: var(--panel); border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 7px 12px; font-size: 13px; }
 .icon-btn:hover { color: var(--fg); border-color: var(--line2); }
+.icon-btn.synced { color: #8fe0b4; border-color: rgba(143,224,180,.4); }
+.icon-btn.syncerr { color: #e08f8f; border-color: rgba(224,143,143,.4); }
+.modal label.flabel { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+.modal input.ftext { width: 100%; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; color: var(--fg); box-sizing: border-box; }
+.modal input.ftext:focus { outline: none; border-color: var(--brass-dim); }
+.modal .syncnote { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+.modal .syncstat { font-size: 13px; margin: 12px 0 2px; padding: 9px 11px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; }
+.modal pre.sql { background: #0a0c13; border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.45; overflow: auto; white-space: pre; color: #cdd3e6; margin: 8px 0 0; }
+.modal details.sqlbox summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 12px; }
 
 /* ---- nav row ---- */
 .navrow { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -63,7 +72,7 @@ header.top a.home:hover { color: var(--brass); }
 .group { margin-bottom: 22px; }
 .group h3 { font: 600 13px/1 "IBM Plex Sans", sans-serif; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); margin: 0 0 9px; display: flex; align-items: center; gap: 8px; }
 .group h3 .count { color: var(--brass-dim); font-weight: 600; }
-.task { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: 9px; padding: 11px 13px; margin-bottom: 8px; transition: border-color .12s; }
+.task { position: relative; display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: 9px; padding: 11px 13px; margin-bottom: 8px; transition: border-color .12s; }
 .task:hover { border-color: var(--line2); }
 .task .box { width: 20px; height: 20px; flex: 0 0 20px; border: 2px solid var(--line2); border-radius: 6px; background: none; display: flex; align-items: center; justify-content: center; padding: 0; }
 .task .box svg { width: 13px; height: 13px; display: block; fill: none; stroke: transparent; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
@@ -73,7 +82,7 @@ header.top a.home:hover { color: var(--brass); }
 .task .body { flex: 1; min-width: 0; }
 .task .ttl { font-weight: 500; word-break: break-word; }
 .task.done .ttl { color: var(--fg); }            /* done = checkmark only; keep the text legible */
-.task.is-sub { margin-left: 20px; }
+.task.is-sub::before { content: ""; position: absolute; left: -13px; top: -6px; height: calc(50% + 6px); width: 9px; border-left: 2px solid var(--line2); border-bottom: 2px solid var(--line2); border-bottom-left-radius: 7px; pointer-events: none; }
 .task .datebtn { background: var(--panel2); border: 1px solid var(--line); color: var(--muted); border-radius: 7px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
 .task .datebtn:hover { color: var(--fg); border-color: var(--brass-dim); }
 .task input.dateedit { background: var(--panel2); border: 1px solid var(--brass-dim); border-radius: 7px; padding: 1px 6px; font-size: 12px; color: var(--fg); }
@@ -171,12 +180,51 @@ header.top a.home:hover { color: var(--brass); }
 button.danger { color: #e07b7b; border-color: #5c2b2b; }
 
 @media (max-width: 680px) {
+  .wrap { padding: 0 16px 72px; }
+  header.top { padding: 22px 16px 8px; }
+  header.top h1 { font-size: 26px; }
+
+  /* quick add: title, then the two selects 50/50, then date and Add full width */
+  .add input.title { flex: 1 1 100%; padding: 12px; }
+  .add select { flex: 1 1 calc(50% - 4px); min-width: 0; padding: 11px 10px; }
+  .add input.date { flex: 1 1 100%; padding: 12px 10px; }
+  .add button.addbtn { flex: 1 1 100%; padding: 13px 16px; }
+
+  /* toolbar: keep actions left-aligned, bigger chips */
+  .toolbar .spacer { display: none; }
+  .chip { padding: 8px 14px; }
+  .icon-btn { padding: 9px 14px; }
+  .tabs button { padding: 9px 18px; }
+
+  /* nav row can wrap */
+  .navrow { flex-wrap: wrap; }
+
+  /* task rows: top-align, status drops to its own full-width row */
+  .task { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; gap: 10px; }
+  .task .box { width: 24px; height: 24px; flex-basis: 24px; margin-top: 1px; }
+  .task .box svg { width: 15px; height: 15px; }
+  .task .body { flex: 1 1 60%; }
+  .task .del { margin-left: auto; align-self: flex-start; font-size: 18px; padding: 4px 8px; }
+  .task select.status { order: 5; flex: 1 1 100%; padding: 10px; }
+  .task .datebtn { padding: 5px 11px; }
+  .task.is-sub { margin-left: 16px !important; }
+  .task.is-sub::before { left: -11px; }
+
+  /* calendar */
   .cell { min-height: 72px; }
   .cal:not(.week) .cell .evt { display: none; }   /* month grid too tight for labels; week keeps them */
   .cal:not(.week) .cell .more { display: none; }
   .cal.week .cell { min-height: 150px; }
   .cal.week .evt { font-size: 10.5px; padding: 2px 4px; }
-  header.top h1 { font-size: 25px; }
+  .cal .dow span { padding: 8px 4px; font-size: 11px; }
+  .navrow button.nav { width: 40px; height: 40px; }
+  .navrow button.today { height: 40px; }
+
+  /* editor modal uses full width */
+  .scrim { padding: 12px; align-items: flex-start; }
+  .modal { max-width: none; padding: 18px 16px; margin-top: 12px; }
+  .modal button.primary, .modal button.ghost { padding: 11px 16px; }
+  .addlink button { padding: 0 14px; min-height: 42px; }
 }
 </style>
 </head>
@@ -219,6 +267,7 @@ button.danger { color: #e07b7b; border-color: #5c2b2b; }
     </div>
     <span class="spacer"></span>
     <button class="icon-btn" id="catBtn">● Colors</button>
+    <button class="icon-btn" id="syncBtn">☁ Sync</button>
     <button class="icon-btn" id="exportBtn">Export</button>
     <button class="icon-btn" id="importBtn">Import</button>
   </div>
@@ -267,10 +316,12 @@ function load() {
     if (!raw) return defaultState();
     const s = JSON.parse(raw);
     if (!s.cats || !s.tasks) return defaultState();
+    if (typeof s.updatedAt !== "number") s.updatedAt = 0;
     return s;
   } catch (e) { return defaultState(); }
 }
-function save() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {} }
+function persistLocal() { try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {} }
+function save() { state.updatedAt = Date.now(); persistLocal(); if (typeof schedulePush === "function") schedulePush(); }
 function cid() { return Math.random().toString(36).slice(2, 9); }
 
 /* ---------- date helpers ---------- */
@@ -378,6 +429,7 @@ function el(tag, props={}, kids=[]) {
   for (const k in props) {
     if (k === "class") n.className = props[k];
     else if (k === "text") n.textContent = props[k];
+    else if (k === "html") n.innerHTML = props[k];
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), props[k]);
     else n.setAttribute(k, props[k]);
   }
@@ -430,16 +482,31 @@ function render() {
   else renderCalendar(host);
 }
 
+function nestOrder(items) {               // order so children sit right under their parent, with depth
+  const present = new Set(items.map(t => t.id));
+  const byCreated = (a, b) => a.createdAt - b.createdAt;
+  const out = [], added = new Set();
+  function add(t, depth) {
+    if (added.has(t.id)) return;
+    added.add(t.id);
+    out.push({ task: t, depth });
+    for (const k of items.filter(x => x.parentId === t.id).sort(byCreated)) add(k, depth + 1);
+  }
+  // roots: top-level, or whose parent isn't in this list (parent lives elsewhere)
+  for (const r of items.filter(t => !t.parentId || !present.has(t.parentId)).sort(byCreated)) add(r, 0);
+  for (const t of items) if (!added.has(t.id)) out.push({ task: t, depth: 0 });   // cycle safety
+  return out;
+}
+
 function renderGroups(host, items) {
   const order = ["ongoing","carryover","todo","done"];
   const groups = {};
   for (const tk of items) (groups[tk.status] ||= []).push(tk);
   for (const st of order) {
     const g = groups[st]; if (!g || !g.length) continue;
-    g.sort((a,b) => a.createdAt - b.createdAt);
     const wrap = el("div", { class: "group" });
     wrap.appendChild(el("h3", {}, [ STATUS_LABEL[st], el("span", { class: "count", text: String(g.length) }) ]));
-    for (const tk of g) wrap.appendChild(taskRow(tk));
+    for (const { task, depth } of nestOrder(g)) wrap.appendChild(taskRow(task, depth));
     host.appendChild(wrap);
   }
 }
@@ -505,10 +572,11 @@ function rescheduleControl(tk) {
   return wrap;
 }
 
-function taskRow(tk) {
+function taskRow(tk, depth = 0) {
   const cat = catOf(tk.cat);
-  const row = el("div", { class: "task" + (tk.status === "done" ? " done" : "") + (tk.parentId ? " is-sub" : "") });
+  const row = el("div", { class: "task" + (tk.status === "done" ? " done" : "") + (depth > 0 ? " is-sub" : "") });
   row.style.borderLeftColor = cat.color;
+  if (depth > 0) row.style.marginLeft = (depth * 24) + "px";
 
   const box = el("button", { class: "box", title: "Toggle done", "aria-label": "Toggle done", onclick: () => toggleDone(tk.id) });
   box.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
@@ -629,7 +697,7 @@ function renderCalendar(host) {
     const panel = el("div", { class: "daypanel" });
     panel.appendChild(el("h3", { text: fmtDay(parseISO(ui.selectedDay)) }));
     if (!list.length) panel.appendChild(el("p", { class: "sub", text: "No tasks — add one above (it uses the date field), or pick another day." }));
-    else for (const tk of list) panel.appendChild(taskRow(tk));
+    else for (const { task, depth } of nestOrder(list)) panel.appendChild(taskRow(task, depth));
     host.appendChild(panel);
   }
 }
@@ -867,6 +935,231 @@ function importData(file) {
   r.readAsText(file);
 }
 
+/* ---------- cloud sync (Supabase) ---------- */
+const SYNC_KEY = "funstuff.carryover.sync.v1";
+let sync = { url: "", key: "", pass: "", id: "", on: false };
+let syncStatus = { kind: "off", text: "", at: 0 };
+let pushTimer = null, pollTimer = null, syncing = false;
+
+function loadSyncCfg() {
+  try {
+    const raw = localStorage.getItem(SYNC_KEY);
+    if (raw) { const c = JSON.parse(raw); sync = Object.assign(sync, c); }
+  } catch (e) {}
+}
+function saveSyncCfg() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (e) {} }
+
+// Deterministic namespace id from the passphrase. Not encryption — it just
+// picks which row your devices share. (FNV-1a over two lanes -> 16 hex chars.)
+function deriveId(pass) {
+  let h1 = 0x811c9dc5, h2 = 0x1000193;
+  const s = "carryover:" + (pass || "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = (h1 ^ c) >>> 0; h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 = (h2 ^ ((c << 3) | (c >> 2))) >>> 0; h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  const hex = (n) => ("00000000" + (n >>> 0).toString(16)).slice(-8);
+  return "co_" + hex(h1) + hex(h2);
+}
+
+function endpoint() { return sync.url.replace(/\/+$/, "") + "/rest/v1/carryover_lists"; }
+function headers(extra) {
+  return Object.assign({
+    "apikey": sync.key,
+    "Authorization": "Bearer " + sync.key,
+    "Content-Type": "application/json"
+  }, extra || {});
+}
+function setStatus(kind, text) {
+  syncStatus = { kind, text, at: Date.now() };
+  const b = $("#syncBtn");
+  if (b) {
+    b.classList.toggle("synced", kind === "ok" || kind === "syncing");
+    b.classList.toggle("syncerr", kind === "error");
+    b.textContent = kind === "off" ? "☁ Sync"
+      : kind === "error" ? "☁ Sync !"
+      : kind === "syncing" ? "☁ …"
+      : "☁ Synced";
+  }
+  const line = document.getElementById("syncStatLine");
+  if (line) line.textContent = statusText();
+}
+function statusText() {
+  if (!sync.on) return "Not connected. This device keeps its own list.";
+  if (syncStatus.kind === "error") return "Sync problem: " + (syncStatus.text || "could not reach Supabase.");
+  if (syncStatus.kind === "syncing") return "Syncing…";
+  const when = syncStatus.at ? new Date(syncStatus.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+  return "Connected. Last synced " + (when || "just now") + ".";
+}
+
+function schedulePush() {
+  if (!sync.on) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushNow, 1200);
+}
+
+async function pushNow() {
+  if (!sync.on || syncing) return;
+  syncing = true; setStatus("syncing");
+  try {
+    const body = JSON.stringify([{ id: sync.id, data: state, updated_at: new Date(state.updatedAt || Date.now()).toISOString() }]);
+    const res = await fetch(endpoint() + "?on_conflict=id", {
+      method: "POST",
+      headers: headers({ "Prefer": "resolution=merge-duplicates,return=minimal" }),
+      body
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 120));
+    setStatus("ok");
+  } catch (e) {
+    setStatus("error", e.message || String(e));
+  } finally { syncing = false; }
+}
+
+async function pullNow(opts) {
+  opts = opts || {};
+  if (!sync.on && !opts.probe) return null;
+  if (syncing && !opts.force) return null;
+  if (!opts.probe) { syncing = true; setStatus("syncing"); }
+  try {
+    const res = await fetch(endpoint() + "?id=eq." + encodeURIComponent(opts.id || sync.id) + "&select=data,updated_at", {
+      headers: headers()
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 120));
+    const rows = await res.json();
+    const remote = rows && rows[0] ? rows[0].data : null;
+    if (opts.probe) return remote;
+    if (remote && typeof remote.updatedAt === "number" && remote.updatedAt > (state.updatedAt || 0)) {
+      state = remote;
+      persistLocal();
+      rollCarryovers();
+      render();
+    } else if (!remote) {
+      // nothing in the cloud yet — upload what we have
+      syncing = false; await pushNow(); return null;
+    }
+    setStatus("ok");
+    return remote;
+  } catch (e) {
+    setStatus("error", e.message || String(e));
+    return null;
+  } finally { if (!opts.probe) syncing = false; }
+}
+
+function startSyncLoops() {
+  clearInterval(pollTimer);
+  if (!sync.on) return;
+  pollTimer = setInterval(() => { if (document.visibilityState === "visible") pullNow(); }, 9000);
+}
+function stopSync() {
+  sync.on = false; saveSyncCfg();
+  clearInterval(pollTimer); clearTimeout(pushTimer);
+  setStatus("off");
+}
+
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pullNow(); });
+window.addEventListener("focus", () => pullNow());
+
+const SUPABASE_SQL =
+`-- Run this once in Supabase: SQL Editor -> New query -> Run
+create table if not exists carryover_lists (
+  id text primary key,
+  data jsonb,
+  updated_at timestamptz default now()
+);
+alter table carryover_lists enable row level security;
+create policy "carryover anon rw" on carryover_lists
+  for all to anon using (true) with check (true);`;
+
+function openSync() {
+  const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) document.body.removeChild(scrim); } });
+  const m = el("div", { class: "modal" });
+  m.appendChild(el("h2", { text: "Cloud sync" }));
+  m.appendChild(el("p", { class: "sub", text: "Keep the same list on your computer and phone through your own free Supabase project. Enter the same passphrase on every device." }));
+
+  const draft = { url: sync.url, key: sync.key, pass: sync.pass };
+  function field(label, key, placeholder, type) {
+    m.appendChild(el("label", { class: "flabel", text: label }));
+    m.appendChild(el("input", { class: "ftext", type: type || "text", value: draft[key], placeholder: placeholder || "",
+      oninput: (e) => draft[key] = e.target.value }));
+  }
+  field("Project URL", "url", "https://xxxxxxxx.supabase.co");
+  field("Anon public key", "key", "eyJhbGci… (Project Settings → API)");
+  field("Shared passphrase", "pass", "a secret phrase, same on all your devices");
+
+  const stat = el("div", { class: "syncstat", id: "syncStatLine", text: statusText() });
+  m.appendChild(stat);
+
+  const details = el("details", { class: "sqlbox" });
+  details.appendChild(el("summary", { text: "First time? Create the table (one-time SQL)" }));
+  const pre = el("pre", { class: "sql", text: SUPABASE_SQL });
+  details.appendChild(pre);
+  const copyRow = el("div", { class: "row2", style: "margin-top:8px" });
+  copyRow.appendChild(el("button", { class: "ghost", text: "Copy SQL", onclick: () => {
+    navigator.clipboard && navigator.clipboard.writeText(SUPABASE_SQL);
+  }}));
+  details.appendChild(copyRow);
+  m.appendChild(details);
+
+  m.appendChild(el("p", { class: "syncnote", html:
+    "Anyone with your project URL, anon key <em>and</em> passphrase could read this list, so pick a strong passphrase. It isn’t end-to-end encrypted. Your keys stay on this device only." }));
+
+  m.appendChild(document.createElement("hr"));
+  const row2 = el("div", { class: "row2" });
+  const connectBtn = el("button", { class: "primary", text: sync.on ? "Reconnect" : "Connect", onclick: async () => {
+    const url = draft.url.trim(), key = draft.key.trim(), pass = draft.pass;
+    if (!url || !key || !pass) { stat.textContent = "Fill in the URL, key and passphrase first."; return; }
+    connectBtn.disabled = true; stat.textContent = "Connecting…";
+    const id = deriveId(pass);
+    const prev = { ...sync };
+    // commit config so endpoint()/headers() use the new values, then probe
+    sync = { url, key, pass, id, on: true };
+    let remote;
+    try {
+      const res = await fetch(endpoint() + "?id=eq." + encodeURIComponent(id) + "&select=data&limit=1", { headers: headers() });
+      if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 140));
+      const rows = await res.json();
+      remote = rows && rows[0] ? rows[0].data : null;
+    } catch (e) {
+      sync = prev; connectBtn.disabled = false;
+      stat.textContent = "Couldn’t connect: " + (e.message || e) + " — check the URL, key, and that the table exists.";
+      setStatus(prev.on ? "ok" : "off");
+      return;
+    }
+    // decide merge direction
+    const localHasTasks = state.tasks && state.tasks.length;
+    if (remote && typeof remote.updatedAt === "number") {
+      const takeRemote = !localHasTasks || remote.updatedAt > (state.updatedAt || 0);
+      if (takeRemote) {
+        state = remote; persistLocal(); rollCarryovers();
+      } else if (localHasTasks) {
+        const rc = (remote.tasks || []).length, lc = state.tasks.length;
+        if (rc && !confirm("The synced list has " + rc + " task(s); this device has " + lc + " and was edited more recently. Upload this device and overwrite the synced one?")) {
+          sync = prev; connectBtn.disabled = false; setStatus(prev.on ? "ok" : "off");
+          stat.textContent = "Cancelled — nothing changed.";
+          return;
+        }
+      }
+    }
+    saveSyncCfg();
+    setStatus("ok");
+    await pushNow();          // make sure cloud has current state
+    await pullNow({ force: true });
+    startSyncLoops();
+    render();
+    document.body.removeChild(scrim);
+  }});
+  row2.appendChild(connectBtn);
+  row2.appendChild(el("button", { class: "ghost", text: "Close", onclick: () => document.body.removeChild(scrim) }));
+  row2.appendChild(el("span", { style: "flex:1" }));
+  if (sync.on) row2.appendChild(el("button", { class: "ghost danger", text: "Disconnect", onclick: () => {
+    stopSync(); stat.textContent = statusText(); connectBtn.textContent = "Connect";
+  }}));
+  m.appendChild(row2);
+  scrim.appendChild(m);
+  document.body.appendChild(scrim);
+}
+
 /* ---------- wire up ---------- */
 $("#addDate").value = todayISO();
 $("#addForm").addEventListener("submit", (e) => { e.preventDefault(); addTask($("#addTitle").value); $("#addTitle").value = ""; });
@@ -877,6 +1170,7 @@ $("#prevBtn").addEventListener("click", () => { step(-1); });
 $("#nextBtn").addEventListener("click", () => { step(1); });
 $("#todayBtn").addEventListener("click", () => { ui.cursor = startOfDay(new Date()); ui.selectedDay = null; render(); });
 $("#catBtn").addEventListener("click", openCats);
+$("#syncBtn").addEventListener("click", openSync);
 $("#exportBtn").addEventListener("click", exportData);
 $("#importBtn").addEventListener("click", () => $("#fileInput").click());
 $("#fileInput").addEventListener("change", (e) => { if (e.target.files[0]) importData(e.target.files[0]); e.target.value = ""; });
@@ -897,6 +1191,17 @@ function step(dir) {
 rollCarryovers();
 render();
 $("#addTitle").focus();
+
+// resume cloud sync if this device was already connected
+loadSyncCfg();
+if (sync.url && sync.key && sync.pass) {
+  if (!sync.id) sync.id = deriveId(sync.pass);
+  sync.on = true;
+  setStatus("ok");
+  pullNow({ force: true }).then(() => startSyncLoops());
+} else {
+  setStatus("off");
+}
 </script>
 </body>
 </html>

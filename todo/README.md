@@ -34,10 +34,48 @@ saved in that browser's `localStorage` (no account, no server).
   - **Calendar** with **Day / Week / Month** toggle — the month grid has a
     density heat-map so busy days stand out; the week grid shows every task in
     full; the day view is a focused agenda. Click any task to edit or link it.
-- **Backup** — Export writes a JSON file; Import restores it (handy for moving
-  between devices, since data is per-browser).
+- **Cloud sync across devices** — the **☁ Sync** button connects the app to your
+  own free [Supabase](https://supabase.com) project so your computer and phone
+  share one list, updating in the background. Enter the same project URL, anon
+  key, and passphrase on each device. See **Sync setup** below. Your keys stay in
+  that device's browser; nothing is hard-coded in this repo.
+- **Backup** — Export writes a JSON file; Import restores it. Still handy offline
+  or as a snapshot even when sync is on.
+
+## Sync setup (optional)
+
+Cross-device sync is off until you connect it. One-time setup:
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the project, open **SQL Editor → New query**, paste the snippet below, and
+   **Run** it (the **☁ Sync** dialog has a *Copy SQL* button with the same text):
+
+   ```sql
+   create table if not exists carryover_lists (
+     id text primary key,
+     data jsonb,
+     updated_at timestamptz default now()
+   );
+   alter table carryover_lists enable row level security;
+   create policy "carryover anon rw" on carryover_lists
+     for all to anon using (true) with check (true);
+   ```
+
+3. In **Project Settings → API**, copy the **Project URL** and the **anon public**
+   key.
+4. In CarryOver, click **☁ Sync**, paste the URL and anon key, choose a
+   **passphrase**, and click **Connect**. Use the *same passphrase* on every
+   device — it decides which shared list your devices load.
+
+How it syncs: the whole list is saved as one row (keyed by a hash of your
+passphrase). Edits push up after a short pause and other devices pull every few
+seconds and when the tab regains focus; on a conflict the most recently edited
+version wins. This is passphrase-gated, **not** end-to-end encrypted — anyone with
+your URL, anon key, *and* passphrase could read the list, so pick a strong
+passphrase.
 
 ## Data
 
-One key: `funstuff.carryover.v1`. The Export file is the full state — categories
-and tasks — as plain JSON.
+Local key: `funstuff.carryover.v1` (the list) and `funstuff.carryover.sync.v1`
+(your Supabase URL/key/passphrase, stored only on that device). The Export file is
+the full state — categories and tasks — as plain JSON.
