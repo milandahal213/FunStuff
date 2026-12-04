@@ -1073,8 +1073,10 @@ create table if not exists carryover_lists (
   updated_at timestamptz default now()
 );
 alter table carryover_lists enable row level security;
+drop policy if exists "carryover anon rw" on carryover_lists;
 create policy "carryover anon rw" on carryover_lists
-  for all to anon using (true) with check (true);`;
+  for all to anon using (true) with check (true);
+grant select, insert, update on table carryover_lists to anon;`;
 
 function openSync() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) document.body.removeChild(scrim); } });
