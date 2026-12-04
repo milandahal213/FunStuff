@@ -57,9 +57,17 @@ Cross-device sync is off until you connect it. One-time setup:
      updated_at timestamptz default now()
    );
    alter table carryover_lists enable row level security;
+   drop policy if exists "carryover anon rw" on carryover_lists;
    create policy "carryover anon rw" on carryover_lists
      for all to anon using (true) with check (true);
+   grant select, insert, update on table carryover_lists to anon;
    ```
+
+   The last `grant` line matters: the policy decides *which rows* the `anon`
+   role may touch, but the role still needs table-level privileges or every
+   request fails with `permission denied for table carryover_lists`
+   (HTTP 401, Postgres code `42501`). If you set up the table before this line
+   existed, just run it on its own.
 
 3. In **Project Settings → API**, copy the **Project URL** and the **anon public**
    key.

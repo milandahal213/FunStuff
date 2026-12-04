@@ -1073,8 +1073,10 @@ create table if not exists carryover_lists (
   updated_at timestamptz default now()
 );
 alter table carryover_lists enable row level security;
+drop policy if exists "carryover anon rw" on carryover_lists;
 create policy "carryover anon rw" on carryover_lists
-  for all to anon using (true) with check (true);`;
+  for all to anon using (true) with check (true);
+grant select, insert, update on table carryover_lists to anon;`;
 
 function openSync() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) document.body.removeChild(scrim); } });
@@ -1085,7 +1087,10 @@ function openSync() {
   const draft = { url: sync.url, key: sync.key, pass: sync.pass };
   function field(label, key, placeholder, type) {
     m.appendChild(el("label", { class: "flabel", text: label }));
+    // autocapitalize/autocorrect off so a phone keyboard can't quietly change
+    // the passphrase (e.g. capitalising the first letter) into a different id.
     m.appendChild(el("input", { class: "ftext", type: type || "text", value: draft[key], placeholder: placeholder || "",
+      autocapitalize: "none", autocorrect: "off", autocomplete: "off", spellcheck: "false",
       oninput: (e) => draft[key] = e.target.value }));
   }
   field("Project URL", "url", "https://xxxxxxxx.supabase.co");
@@ -1112,7 +1117,7 @@ function openSync() {
   m.appendChild(document.createElement("hr"));
   const row2 = el("div", { class: "row2" });
   const connectBtn = el("button", { class: "primary", text: sync.on ? "Reconnect" : "Connect", onclick: async () => {
-    const url = draft.url.trim(), key = draft.key.trim(), pass = draft.pass;
+    const url = draft.url.trim(), key = draft.key.trim(), pass = draft.pass.trim();
     if (!url || !key || !pass) { stat.textContent = "Fill in the URL, key and passphrase first."; return; }
     connectBtn.disabled = true; stat.textContent = "Connecting…";
     const id = deriveId(pass);
