@@ -963,11 +963,26 @@ function deriveId(pass) {
   return "co_" + hex(h1) + hex(h2);
 }
 
-function endpoint() {
+function baseUrl() {
   let base = (sync.url || "").trim().replace(/\/+$/, "");
-  // forgive a pasted REST endpoint like https://xxx.supabase.co/rest/v1[/carryover_lists]
-  base = base.replace(/\/rest\/v1(\/carryover_lists)?$/i, "");
-  return base + "/rest/v1/carryover_lists";
+  // forgive a pasted REST endpoint like https://xxx.supabase.co/rest/v1[/...]
+  base = base.replace(/\/rest\/v1(\/carryover_lists|\/rpc\/\w+)?$/i, "");
+  return base;
+}
+function rpc(fn) { return baseUrl() + "/rest/v1/rpc/" + fn; }
+
+/* share an invite so others join without pasting keys (config rides in the URL
+   fragment, which browsers never send to a server, not in the public repo) */
+function b64urlEncode(obj) {
+  return btoa(unescape(encodeURIComponent(JSON.stringify(obj))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64urlDecode(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(decodeURIComponent(escape(atob(s))));
+}
+function inviteLink() {
+  return location.origin + location.pathname + "#invite=" + b64urlEncode({ u: sync.url, k: sync.key });
 }
 function headers(extra) {
   return Object.assign({
@@ -1008,13 +1023,12 @@ async function pushNow() {
   if (!sync.on || syncing) return;
   syncing = true; setStatus("syncing");
   try {
-    const body = JSON.stringify([{ id: sync.id, data: state, updated_at: new Date(state.updatedAt || Date.now()).toISOString() }]);
-    const res = await fetch(endpoint() + "?on_conflict=id", {
+    const res = await fetch(rpc("put_list"), {
       method: "POST",
-      headers: headers({ "Prefer": "resolution=merge-duplicates,return=minimal" }),
-      body
+      headers: headers(),
+      body: JSON.stringify({ p_id: sync.id, p_data: state })
     });
-    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 120));
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 140));
     setStatus("ok");
   } catch (e) {
     setStatus("error", e.message || String(e));
@@ -1027,18 +1041,20 @@ async function pullNow(opts) {
   if (syncing && !opts.force) return null;
   if (!opts.probe) { syncing = true; setStatus("syncing"); }
   try {
-    const res = await fetch(endpoint() + "?id=eq." + encodeURIComponent(opts.id || sync.id) + "&select=data,updated_at", {
-      headers: headers()
+    const res = await fetch(rpc("get_list"), {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({ p_id: opts.id || sync.id })
     });
-    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 120));
-    const rows = await res.json();
-    const remote = rows && rows[0] ? rows[0].data : null;
+    if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 140));
+    const remote = await res.json();   // the list's data (jsonb), or null if none yet
     if (opts.probe) return remote;
     if (remote && typeof remote.updatedAt === "number" && remote.updatedAt > (state.updatedAt || 0)) {
       state = remote;
       persistLocal();
       rollCarryovers();
       render();
+      updateHeaderName();
     } else if (!remote) {
       // nothing in the cloud yet — upload what we have
       syncing = false; await pushNow(); return null;
@@ -1072,71 +1088,119 @@ create table if not exists carryover_lists (
   data jsonb,
   updated_at timestamptz default now()
 );
+
+-- Lock the table: no direct access. The two functions below are the only way in,
+-- and each only touches the one list whose id you ask for -- so no one can list
+-- or read anyone else's list, even though everyone shares the same anon key.
 alter table carryover_lists enable row level security;
 drop policy if exists "carryover anon rw" on carryover_lists;
-create policy "carryover anon rw" on carryover_lists
-  for all to anon using (true) with check (true);
-grant select, insert, update on table carryover_lists to anon;`;
+revoke all on table carryover_lists from anon, authenticated;
+
+create or replace function get_list(p_id text)
+  returns jsonb language sql security definer set search_path = public as $$
+  select data from carryover_lists where id = p_id;
+$$;
+
+create or replace function put_list(p_id text, p_data jsonb)
+  returns void language sql security definer set search_path = public as $$
+  insert into carryover_lists (id, data, updated_at)
+  values (p_id, p_data, now())
+  on conflict (id) do update set data = excluded.data, updated_at = now();
+$$;
+
+revoke all on function get_list(text) from public;
+revoke all on function put_list(text, jsonb) from public;
+grant execute on function get_list(text) to anon;
+grant execute on function put_list(text, jsonb) to anon;`;
+
+function updateHeaderName() {
+  const p = document.querySelector("header.top p");
+  if (!p) return;
+  p.textContent = state.ownerName
+    ? state.ownerName + "’s list — it remembers what you didn’t finish."
+    : "A to-do list that remembers what you didn't finish.";
+}
 
 function openSync() {
   const scrim = el("div", { class: "scrim", onclick: (e) => { if (e.target === scrim) document.body.removeChild(scrim); } });
   const m = el("div", { class: "modal" });
-  m.appendChild(el("h2", { text: "Cloud sync" }));
-  m.appendChild(el("p", { class: "sub", text: "Keep the same list on your computer and phone through your own free Supabase project. Enter the same passphrase on every device." }));
 
-  const draft = { url: sync.url, key: sync.key, pass: sync.pass };
-  function field(label, key, placeholder, type) {
-    m.appendChild(el("label", { class: "flabel", text: label }));
+  const hasProject = !!(sync.url && sync.key);
+  const draft = { url: sync.url, key: sync.key, pass: sync.pass, name: state.ownerName || "" };
+
+  m.appendChild(el("h2", { text: sync.on ? "Cloud sync" : (hasProject ? "Join this list" : "Cloud sync") }));
+  m.appendChild(el("p", { class: "sub", text: sync.on
+    ? "Your list syncs across every device that uses the same passphrase."
+    : hasProject
+      ? "You’ve been invited. Pick a name and a passphrase — that’s it. Your passphrase keeps your own list separate from everyone else’s."
+      : "Sync across your devices — and share with others — through a free Supabase project. Set it up once, then invite people with a link." }));
+
+  function field(host, label, key, placeholder) {
+    host.appendChild(el("label", { class: "flabel", text: label }));
     // autocapitalize/autocorrect off so a phone keyboard can't quietly change
     // the passphrase (e.g. capitalising the first letter) into a different id.
-    m.appendChild(el("input", { class: "ftext", type: type || "text", value: draft[key], placeholder: placeholder || "",
+    host.appendChild(el("input", { class: "ftext", value: draft[key], placeholder: placeholder || "",
       autocapitalize: "none", autocorrect: "off", autocomplete: "off", spellcheck: "false",
       oninput: (e) => draft[key] = e.target.value }));
   }
-  field("Project URL", "url", "https://xxxxxxxx.supabase.co");
-  field("Anon public key", "key", "eyJhbGci… (Project Settings → API)");
-  field("Shared passphrase", "pass", "a secret phrase, same on all your devices");
+
+  // everyday fields: name + passphrase
+  field(m, "Your name (optional)", "name", "e.g. Alex");
+  field(m, "Your passphrase", "pass", "a secret phrase — keeps your list private");
 
   const stat = el("div", { class: "syncstat", id: "syncStatLine", text: statusText() });
   m.appendChild(stat);
 
-  const details = el("details", { class: "sqlbox" });
-  details.appendChild(el("summary", { text: "First time? Create the table (one-time SQL)" }));
-  const pre = el("pre", { class: "sql", text: SUPABASE_SQL });
-  details.appendChild(pre);
-  const copyRow = el("div", { class: "row2", style: "margin-top:8px" });
-  copyRow.appendChild(el("button", { class: "ghost", text: "Copy SQL", onclick: () => {
-    navigator.clipboard && navigator.clipboard.writeText(SUPABASE_SQL);
-  }}));
-  details.appendChild(copyRow);
-  m.appendChild(details);
+  // project settings tucked away (prefilled from an invite or prior setup)
+  const proj = el("details", { class: "sqlbox" });
+  if (!hasProject) proj.setAttribute("open", "");
+  proj.appendChild(el("summary", { text: hasProject ? "Project settings (already set up ✓)" : "Project settings (the host sets this once)" }));
+  field(proj, "Project URL", "url", "https://xxxxxxxx.supabase.co");
+  field(proj, "Anon / publishable key", "key", "the project's anon or publishable key");
+  proj.appendChild(el("p", { class: "syncnote", text: "First-time host only: create the table + functions in Supabase (SQL Editor → New query → Run)." }));
+  proj.appendChild(el("pre", { class: "sql", text: SUPABASE_SQL }));
+  const sqlBtns = el("div", { class: "row2", style: "margin-top:8px" });
+  sqlBtns.appendChild(el("button", { class: "ghost", text: "Copy SQL", onclick: () => navigator.clipboard && navigator.clipboard.writeText(SUPABASE_SQL) }));
+  proj.appendChild(sqlBtns);
+  m.appendChild(proj);
+
+  // invite others — only once this device is connected
+  if (sync.on) {
+    const inv = el("div", { class: "syncstat", style: "margin-top:12px" });
+    inv.appendChild(el("div", { style: "font-size:12px;color:var(--muted);margin-bottom:6px", text: "Invite someone — they open this link and just pick their own passphrase:" }));
+    const linkInput = el("input", { class: "ftext", readonly: "", value: inviteLink(), onclick: (e) => e.target.select() });
+    inv.appendChild(linkInput);
+    const invBtns = el("div", { class: "row2", style: "margin-top:8px" });
+    invBtns.appendChild(el("button", { class: "ghost", text: "Copy invite link", onclick: () => { linkInput.select(); navigator.clipboard && navigator.clipboard.writeText(linkInput.value); } }));
+    inv.appendChild(invBtns);
+    m.appendChild(inv);
+  }
 
   m.appendChild(el("p", { class: "syncnote", html:
-    "Anyone with your project URL, anon key <em>and</em> passphrase could read this list, so pick a strong passphrase. It isn’t end-to-end encrypted. Your keys stay on this device only." }));
+    "Each passphrase opens its own private list — others on this project can’t see yours and you can’t see theirs. It isn’t end-to-end encrypted: whoever owns the Supabase project can see every list from its dashboard." }));
 
   m.appendChild(document.createElement("hr"));
   const row2 = el("div", { class: "row2" });
-  const connectBtn = el("button", { class: "primary", text: sync.on ? "Reconnect" : "Connect", onclick: async () => {
-    const url = draft.url.trim(), key = draft.key.trim(), pass = draft.pass.trim();
-    if (!url || !key || !pass) { stat.textContent = "Fill in the URL, key and passphrase first."; return; }
+  const connectBtn = el("button", { class: "primary", text: sync.on ? "Reconnect" : (hasProject ? "Join" : "Connect"), onclick: async () => {
+    const url = (draft.url || "").trim(), key = (draft.key || "").trim(), pass = (draft.pass || "").trim(), name = (draft.name || "").trim();
+    if (!url || !key) { stat.textContent = "Add the Project URL and key under “Project settings” first."; return; }
+    if (!pass) { stat.textContent = "Pick a passphrase first."; return; }
     connectBtn.disabled = true; stat.textContent = "Connecting…";
     const id = deriveId(pass);
     const prev = { ...sync };
-    // commit config so endpoint()/headers() use the new values, then probe
     sync = { url, key, pass, id, on: true };
     let remote;
     try {
-      const res = await fetch(endpoint() + "?id=eq." + encodeURIComponent(id) + "&select=data&limit=1", { headers: headers() });
+      const res = await fetch(rpc("get_list"), { method: "POST", headers: headers(), body: JSON.stringify({ p_id: id }) });
       if (!res.ok) throw new Error("HTTP " + res.status + " " + (await res.text()).slice(0, 140));
-      const rows = await res.json();
-      remote = rows && rows[0] ? rows[0].data : null;
+      remote = await res.json();
     } catch (e) {
       sync = prev; connectBtn.disabled = false;
-      stat.textContent = "Couldn’t connect: " + (e.message || e) + " — check the URL, key, and that the table exists.";
+      stat.textContent = "Couldn’t connect: " + (e.message || e) + " — check the project settings and that the SQL was run.";
       setStatus(prev.on ? "ok" : "off");
       return;
     }
-    // decide merge direction
+    // decide merge direction for this passphrase's list
     const localHasTasks = state.tasks && state.tasks.length;
     if (remote && typeof remote.updatedAt === "number") {
       const takeRemote = !localHasTasks || remote.updatedAt > (state.updatedAt || 0);
@@ -1144,16 +1208,19 @@ function openSync() {
         state = remote; persistLocal(); rollCarryovers();
       } else if (localHasTasks) {
         const rc = (remote.tasks || []).length, lc = state.tasks.length;
-        if (rc && !confirm("The synced list has " + rc + " task(s); this device has " + lc + " and was edited more recently. Upload this device and overwrite the synced one?")) {
+        if (rc && !confirm("This list already has " + rc + " task(s) in the cloud; this device has " + lc + " and was edited more recently. Upload this device and overwrite the cloud copy?")) {
           sync = prev; connectBtn.disabled = false; setStatus(prev.on ? "ok" : "off");
           stat.textContent = "Cancelled — nothing changed.";
           return;
         }
       }
     }
+    if (name && state.ownerName !== name) { state.ownerName = name; state.updatedAt = Date.now(); }
+    persistLocal();
     saveSyncCfg();
+    updateHeaderName();
     setStatus("ok");
-    await pushNow();          // make sure cloud has current state
+    await pushNow();          // make sure the cloud has current state
     await pullNow({ force: true });
     startSyncLoops();
     render();
@@ -1200,10 +1267,28 @@ function step(dir) {
 
 rollCarryovers();
 render();
+updateHeaderName();
 $("#addTitle").focus();
+
+// an invite link carries the project config in the URL fragment
+let invitePrefill = null;
+(function parseInvite() {
+  const m = location.hash.match(/[#&]invite=([^&]+)/);
+  if (!m) return;
+  try {
+    const cfg = b64urlDecode(m[1]);
+    if (cfg && cfg.u && cfg.k) invitePrefill = { url: cfg.u, key: cfg.k };
+  } catch (e) {}
+  // strip it so the key doesn't linger in the address bar / history
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+})();
 
 // resume cloud sync if this device was already connected
 loadSyncCfg();
+if (invitePrefill && !(sync.url && sync.key)) {
+  sync.url = invitePrefill.url; sync.key = invitePrefill.key;
+  saveSyncCfg();
+}
 if (sync.url && sync.key && sync.pass) {
   if (!sync.id) sync.id = deriveId(sync.pass);
   sync.on = true;
@@ -1211,6 +1296,8 @@ if (sync.url && sync.key && sync.pass) {
   pullNow({ force: true }).then(() => startSyncLoops());
 } else {
   setStatus("off");
+  // invited (or set up) but no passphrase yet — prompt them for just that
+  if (sync.url && sync.key) setTimeout(openSync, 350);
 }
 </script>
 </body>
