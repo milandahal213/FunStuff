@@ -963,7 +963,12 @@ function deriveId(pass) {
   return "co_" + hex(h1) + hex(h2);
 }
 
-function endpoint() { return sync.url.replace(/\/+$/, "") + "/rest/v1/carryover_lists"; }
+function endpoint() {
+  let base = (sync.url || "").trim().replace(/\/+$/, "");
+  // forgive a pasted REST endpoint like https://xxx.supabase.co/rest/v1[/carryover_lists]
+  base = base.replace(/\/rest\/v1(\/carryover_lists)?$/i, "");
+  return base + "/rest/v1/carryover_lists";
+}
 function headers(extra) {
   return Object.assign({
     "apikey": sync.key,
