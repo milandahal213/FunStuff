@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Mahabharata, Line by Line</title>
+<meta name="description" content="All eighteen books of the Mahabharata in Sanskrit with M. N. Dutt's English beneath each passage, and a literal line-by-line Bhagavad Gita.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600&family=Tiro+Devanagari+Sanskrit&family=Yatra+One&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="topnav">
+    <a class="home" href="../">← FunStuff</a>
+    <a class="brand" href="./">Mahabharata</a>
+    <nav aria-label="Views"><a href="map.html">Map</a><a href="lifelines.html">Lifelines</a><a href="story.html">Story</a><a href="family.html">Everyone</a><a href="text.html" aria-current="page">Text</a></nav>
+  </header>
+  <div class="view textapp">
+    <div class="textbar" id="bar" hidden>
+      <a class="btn" href="#contents">All books</a>
+      <select id="book" aria-label="Book"></select>
+      <select id="chapter" aria-label="Chapter"></select>
+      <div class="chips" role="group" aria-label="Show">
+        <button class="chip" data-show="sa" aria-pressed="true">Sanskrit</button>
+        <button class="chip" data-show="lit" aria-pressed="true">Literal</button>
+        <button class="chip" data-show="en" aria-pressed="true">Dutt</button>
+      </div>
+    </div>
+    <main class="textscroll" id="scroll" tabindex="-1"></main>
+  </div>
+</div>
+<script src="js/common.js"></script>
+<script src="text/index.js"></script>
+<script src="js/text.js"></script>
+</body>
+</html>
