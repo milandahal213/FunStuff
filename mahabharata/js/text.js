@@ -1,6 +1,8 @@
 /* The text, line by line: Sanskrit with Dutt's English under each passage, and a literal
    English line under every Sanskrit line of the Bhagavad Gita. Chapters are small scripts in
    text/<book>/<chapter>.js, loaded when opened, so the page also works straight from disk.
+   Story view runs Dutt's English together in paragraphs; Listen reads it aloud with the
+   browser's own voices or the natural ones in voice.js, sentence by sentence, and carries on into the next chapter.
    Links: #contents, #6.26 (book.chapter), #6.26.50 (passage), #gita-2.47 (Gita verse). */
 (function () {
   const books = MB.textBooks, cache = {}, waiting = {};
@@ -69,6 +71,25 @@
   }
 
   /* ---------- one chapter ---------- */
+  const tidy = t => t.replace(/^((?:The |O )?[A-Z][\w'’-]+(?: [\w'’-]+){0,3}? said)\s*[:,.-]?\s*(?=["“'‘]?[A-Z])/, "$1: ");
+  const sentences = t => tidy(t).match(/.*?[.?!]+["'”’)\]]*(?=\s|$)\s*|.+$/g) || [t];
+  const sentence = (text, n) => h("span", { class: "s", "data-n": n }, text);
+
+  // Paragraphs break where someone starts to speak, and at the next full stop once they are long
+  function storyParagraphs(rows) {
+    const paras = [];
+    let p = null, length = 0, ended = true;
+    rows.forEach(([, english], k) => sentences(english).forEach((text, j) => {
+      const speaker = j === 0 && /^.{1,45} said: /.test(text);
+      if (!p || (speaker && ended) || (length > 550 && ended)) { paras.push(p = h("p", { class: "en" })); length = 0; }
+      const span = sentence(text.trimEnd() + " ", k + 1);
+      if (j === 0) span.id = `p${k + 1}`;
+      p.append(span);
+      length += text.length;
+      ended = /[.?!]["'”’)\]]*$/.test(text.trimEnd());
+    }));
+    return paras;
+  }
   function passage(row, key, n) {
     const [lines, english] = row, isGita = Array.isArray(lines[0]);
     const body = h("div", { class: "pbody" });
@@ -84,7 +105,7 @@
       if (lines[0]) body.append(sa("sa who", lines[0]));
       body.append(...lines.slice(1).map(l => sa("sa", l)));
     }
-    body.append(h("p", { class: "en" }, english));
+    body.append(h("p", { class: "en" }, ...sentences(english).map(t => sentence(t, n))));
     return h("article", { class: "passage", id: `p${n}` },
       h("a", { class: "pnum", href: `#${key}.${n}`, "aria-label": `Link to passage ${label}` }, label), body);
   }
@@ -97,7 +118,27 @@
       : h("span");
     return h("nav", { class: "pager", "aria-label": "Chapters" }, link(prev, "Previous", "prev"), link(next, "Next", "next"));
   }
-  let shown = null, request = 0;
+  let shown = null, request = 0, page = null, story = false;
+  try { story = localStorage.getItem("mb-story") === "1"; } catch (e) { /* storage blocked */ }
+  function draw() {
+    const { b, i, id, key, rows, g } = page, book = books[b - 1], title = book.chapters[i][1];
+    $("layers").hidden = story;
+    $("story").setAttribute("aria-pressed", String(story));
+    main.classList.toggle("storyview", story);
+    main.replaceChildren(h("div", { class: `textinner${g ? " gita" : ""}` },
+      h("header", { class: "chaphead" },
+        h("p", { class: "crumb" }, `Book ${b}, ${book.name} Parva · ${subOf(book, i)} Parva`),
+        h("h1", {}, `Chapter ${chapterName(id)}`),
+        title ? h("p", { class: "chaptitle" }, title) : null,
+        g ? h("p", { class: "span" }, `Bhagavad Gita, chapter ${g}`) : null),
+      ...(story ? storyParagraphs(rows) : rows.map((r, k) => passage(r, key, k + 1))), pager(b, i)));
+  }
+  // The passage at the top of the window, so switching view or pressing Listen keeps your place
+  function firstVisible() {
+    const line = Math.max(main.getBoundingClientRect().top, bar.getBoundingClientRect().bottom);
+    const s = [...main.querySelectorAll(".s")].find(e => e.getBoundingClientRect().bottom > line + 4);
+    return s ? +s.dataset.n : 1;
+  }
   async function showChapter(b, id, target) {
     const book = books[b - 1], i = book.chapters.findIndex(c => c[0] === id), key = `${b}.${id}`;
     if (shown !== key) {
@@ -105,29 +146,29 @@
       let rows;
       try { rows = await load(key); } catch (e) {
         if (mine !== request) return;
-        shown = null; bar.hidden = true;
+        shown = null; bar.hidden = true; reader.stop();
         main.replaceChildren(h("div", { class: "textinner" }, h("p", {}, "This chapter could not be loaded. Check your connection and "), h("a", { class: "btn", href: "" }, "Reload the page")));
         return;
       }
       if (mine !== request) return;
-      const g = gitaChapter(b, id), title = book.chapters[i][1];
+      const g = gitaChapter(b, id);
       bar.hidden = false;
       document.querySelector('[data-show="lit"]').hidden = !g;
       bookSel.value = b;
       fillChapters(b, id);
       document.title = `${g ? `Bhagavad Gita ${g}` : `${book.name} Parva ${chapterName(id)}`} · Mahabharata`;
-      main.replaceChildren(h("div", { class: `textinner${g ? " gita" : ""}` },
-        h("header", { class: "chaphead" },
-          h("p", { class: "crumb" }, `Book ${b}, ${book.name} Parva · ${subOf(book, i)} Parva`),
-          h("h1", {}, `Chapter ${chapterName(id)}`),
-          title ? h("p", { class: "chaptitle" }, title) : null,
-          g ? h("p", { class: "span" }, `Bhagavad Gita, chapter ${g}`) : null),
-        ...rows.map((r, k) => passage(r, key, k + 1)), pager(b, i)));
+      const carryOn = reader.carry;
+      reader.stop();
+      page = { b, i, id, key, rows, g };
+      draw();
       shown = key;
       if (!target) top();
+      if (carryOn) reader.start(1);
     }
     const old = main.querySelector(".target"); if (old) old.classList.remove("target");
-    const hit = target && $(target);
+    let hit = target && $(target);
+    if (!hit && target && story && target.startsWith("gita-"))      // Gita verses have no element of their own here
+      hit = $(`p${page.rows.findIndex(([lines]) => lines.some(l => l[2] === target.slice(5) + "a")) + 1}`);
     if (hit) { hit.classList.add("target"); hit.scrollIntoView({ block: "center" }); }
     else if (target) top();
   }
@@ -158,13 +199,184 @@
     main.classList.toggle(`hide-${c.dataset.show}`, !isOn(c));
   }));
 
+  $("story").addEventListener("click", () => {
+    const n = firstVisible(), playing = reader.at();
+    story = !story;
+    try { localStorage.setItem("mb-story", story ? "1" : "0"); } catch (e) { /* storage blocked */ }
+    draw();
+    if (n > 1) $(`p${n}`).scrollIntoView({ block: "center" }); else top();
+    reader.redraw(playing);
+  });
+
+  /* ---------- reading aloud ---------- */
+  const reader = (() => {
+    const synth = window.speechSynthesis;
+    let units = [], now = -1, run = 0, playing = false, live = null;   // live keeps the utterance from being collected mid-sentence
+    const api = { carry: false, stop, start, at: () => now, redraw };
+    const device = !!(synth && window.SpeechSynthesisUtterance), audio = new Audio();
+    const NEURAL = "natural:";                                  // prefix that marks a natural voice in the menu
+    const natural = () => $("voice").value.startsWith(NEURAL) ? $("voice").value.slice(NEURAL.length) : null;
+    const hint = t => { $("playhint").textContent = t; };
+    const hush = () => { audio.pause(); if (device) synth.cancel(); };
+    $("listen").hidden = !device;
+
+    // Some browsers cut off long speech, so long sentences go out in pieces, split at commas
+    const pieces = t => (t.replace(/[()[\]]/g, "").match(/.{1,220}(?:[,;:.?!]["'”’]*(?=\s|$)|\s|$)|.{1,220}/g) || [])
+      .map(p => p.trim()).filter(p => /[\p{L}\p{N}]/u.test(p));
+    function mark() {
+      main.querySelectorAll(".speaking").forEach(e => e.classList.remove("speaking"));
+      const e = units[now];
+      if (!e) return;
+      e.classList.add("speaking");
+      const r = e.getBoundingClientRect(), above = Math.max(main.getBoundingClientRect().top, bar.getBoundingClientRect().bottom);
+      const p = $("player").getBoundingClientRect(), below = p.top > above ? p.top : innerHeight;   // on phones the player is at the bottom
+      if (r.top < above || r.bottom > below - 20) e.scrollIntoView({ block: "center", behavior: MB.reduce ? "auto" : "smooth" });
+    }
+    function say() {
+      const mine = ++run;
+      hush();
+      mark();
+      const failed = () => { if (mine === run) { pause(); hint("The voice stopped. Press Resume, or try another voice."); } };
+      const queue = pieces(units[now].textContent.trim());
+      const next = () => {
+        if (mine !== run) return;
+        if (!queue.length) return now + 1 < units.length ? (now++, say()) : finish();
+        const text = queue.shift();
+        if (natural()) return sayNaturally(text, queue, mine, next, failed);
+        live = new SpeechSynthesisUtterance(text);
+        const voice = voices.find(v => v.voiceURI === $("voice").value);
+        live.lang = voice ? voice.lang : "en"; if (voice) live.voice = voice;
+        live.rate = +$("rate").value;
+        // A blocked or broken voice can "end" at once without starting; don't race through the book
+        let started = false;
+        const asked = performance.now();
+        live.onstart = () => { started = true; };
+        live.onend = () => started || performance.now() - asked > 200 ? next() : failed();
+        live.onerror = failed;
+        synth.speak(live);
+      };
+      next();
+    }
+    async function sayNaturally(text, queue, mine, next, failed) {
+      const voice = natural();
+      try {
+        if (!MB.neural.ready) {
+          hint("Preparing the natural voice…");
+          await MB.neural.load(voice, p => { if (playing && natural()) hint(p < 100 ? `Downloading the natural voice: ${Math.round(p)}%` : "Preparing the natural voice…"); });
+        }
+      } catch (e) {
+        if (mine !== run) return;
+        const fallback = voices.length ? preferred() : null;
+        if (!fallback) return failed();
+        $("voice").value = fallback.voiceURI;                    // for now only; the saved choice stays
+        offerNatural();
+        say();
+        return hint("The natural voice could not load, so this is the device’s voice.");
+      }
+      if (mine !== run) return;
+      try {
+        const clip = MB.neural.clip(text, voice);
+        // Make the next few pieces while this one plays
+        [...queue, ...units.slice(now + 1, now + 3).flatMap(e => pieces(e.textContent))].slice(0, 3).forEach(t => MB.neural.clip(t, voice).catch(() => {}));
+        const url = await clip;
+        if (mine !== run) return;
+        audio.src = url;
+        audio.defaultPlaybackRate = audio.playbackRate = +$("rate").value;
+        audio.onended = next;
+        audio.onerror = failed;
+        await audio.play();
+        if (mine === run) hint("");
+      } catch (e) { failed(); }
+    }
+    function finish() {
+      const next = main.querySelector(".pager .next");
+      if (!next) return stop();
+      api.carry = true;
+      location.hash = next.getAttribute("href");
+    }
+    function show(on) { playing = on; $("pause").textContent = on ? "Pause" : "Resume"; hint(""); }
+    // Pausing cancels and Resume repeats the sentence: the browsers' own pause is unreliable
+    function pause() { run++; hush(); show(false); }
+    function play() { show(true); say(); }
+    function start(n) {
+      const dutt = document.querySelector('[data-show="en"]');
+      if (!story && !isOn(dutt)) dutt.click();
+      api.carry = false;
+      units = [...main.querySelectorAll(".s")];
+      now = Math.max(0, units.findIndex(e => +e.dataset.n >= n));
+      $("player").hidden = false; $("listen").hidden = true;
+      if (units.length) play();
+    }
+    function stop() {
+      api.carry = false;
+      if (now < 0) return;
+      run++; hush(); playing = false; now = -1; mark(); units = [];
+      $("player").hidden = true; $("listen").hidden = false;
+    }
+    // Both views hold the same sentences in the same order, so the place carries over
+    function redraw(at) { if (at >= 0) { units = [...main.querySelectorAll(".s")]; now = at; mark(); } }
+    const go = k => { now = Math.min(units.length - 1, Math.max(0, k)); playing ? say() : mark(); };
+
+    $("listen").addEventListener("click", () => start(firstVisible()));
+    $("pause").addEventListener("click", () => playing ? pause() : play());
+    $("stop").addEventListener("click", () => { stop(); $("listen").focus(); });
+    $("back").addEventListener("click", () => go(now - 1));
+    $("ahead").addEventListener("click", () => go(now + 1));
+    $("rate").addEventListener("change", () => { if (natural()) audio.playbackRate = +$("rate").value; else if (playing) say(); });
+    const offerNatural = () => { $("natural").hidden = !neural || !!natural(); };
+    $("natural").addEventListener("click", () => {
+      $("voice").value = NEURAL + MB.neural.voices[0][0];
+      $("voice").dispatchEvent(new Event("change"));
+      if (!playing) play();
+    });
+    $("voice").addEventListener("change", () => {
+      try { localStorage.setItem("mb-voice", $("voice").value); } catch (e) { /* storage blocked */ }
+      offerNatural();
+      if (playing) say();
+    });
+    main.addEventListener("click", e => {                       // while listening, click a sentence to read from there
+      const s = now >= 0 && e.target.closest(".s");
+      if (s && !String(getSelection())) go(units.indexOf(s));
+    });
+    addEventListener("pagehide", hush);
+
+    let voices = [], neural = false;
+    const preferred = () => voices.find(v => /natural|neural|premium|enhanced/i.test(v.name)) || voices.find(v => v.default)
+      || voices.find(v => v.lang.replace("_", "-") === navigator.language) || voices[0];
+    function listVoices() {
+      const chosen = $("voice").value;
+      voices = device ? synth.getVoices().filter(v => /^en\b/i.test(v.lang)) : [];
+      $("voice").replaceChildren(
+        ...(neural ? [h("optgroup", { label: `Natural (one ${neural} download)` }, ...MB.neural.voices.map(([id, name]) => h("option", { value: NEURAL + id }, name)))] : []),
+        ...(voices.length ? [h("optgroup", { label: "On this device" }, ...voices.map(v => h("option", { value: v.voiceURI }, v.name)))] : []));
+      let saved = null;
+      try { saved = localStorage.getItem("mb-voice"); } catch (e) { /* storage blocked */ }
+      const has = u => u && [...$("voice").options].some(o => o.value === u);
+      // A saved choice wins until the reader has started listening; voices arrive in stages
+      const pick = (now < 0 ? [saved, chosen] : [chosen, saved]).find(has) || (preferred() || {}).voiceURI;
+      if (pick) $("voice").value = pick;
+      $("voicebox").hidden = $("voice").options.length < 2;
+      offerNatural();
+    }
+    listVoices();
+    MB.neural.available().then(yes => {
+      if (!yes) return;
+      neural = MB.neural.size;
+      $("natural").textContent = `Use a natural voice (${neural} download)`;
+      $("listen").hidden = now >= 0;
+      listVoices();
+    });
+    if (device && synth.addEventListener) synth.addEventListener("voiceschanged", listVoices);
+    return api;
+  })();
+
   function route() {
     const hash = decodeURIComponent(location.hash.slice(1));
     let m = hash.match(/^gita-(\d+)\.(\d+)$/);
     if (m && +m[1] >= 1 && +m[1] <= 18) return showChapter(GITA.book, String(+m[1] + GITA.from - 1), hash);
     m = hash.match(/^(\d+)\.(\d+[a-z]?)(?:\.(\d+))?$/);
     if (m && books[m[1] - 1] && books[m[1] - 1].chapters.some(c => c[0] === m[2])) return showChapter(+m[1], m[2], m[3] && `p${m[3]}`);
-    request++; shown = null;
+    request++; shown = null; reader.stop();
     showContents();
   }
   addEventListener("hashchange", route);
