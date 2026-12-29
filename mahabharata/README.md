@@ -23,19 +23,21 @@ mahabharata/
   js/people.js     the full cast for the Everyone tree, with family links and one-line descriptions
   js/geo.js        projection, coastline, rivers, mountains, camera, markers, journey legs
   js/common.js     embed mode, reduced motion, story-time wording, deep links
-  js/map.js, js/lifelines.js, js/story.js, js/family.js, js/text.js
+  js/map.js, js/lifelines.js, js/story.js, js/family.js, js/text.js, js/voice.js
   text/            generated: index.js (books, sub-books, chapters) and one small script per chapter (37 MB in all)
   tools/build_text.py       makes text/ from the source data
   tools/gita_literal.txt    the literal Gita, one entry per verse; edit this, then rebuild
 ```
 
-Plain classic scripts, no build step and no dependencies beyond Google Fonts (Yatra One and Hind), so every page also opens straight from disk.
+Plain classic scripts, no build step and no dependencies beyond Google Fonts (and the optional natural voices on the Text page) (Yatra One and Hind), so every page also opens straight from disk.
 
 ## Time
 
 All times are story-relative years, with **year 0 the game of dice**; war days run 1–18. The epic gives few dates and traditions disagree, so ages and spans are approximate reconstructions, and the pages say so.
 
 ## The text
+
+Story view runs Dutt's English together as paragraphs. Listen reads it aloud with the browser's own voices (Web Speech API), so the voices depend on the device and some browsers may send the text to an online speech service. In browsers with WebGPU it also offers natural voices (`js/voice.js`): the [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) speech model (Apache 2.0) through [kokoro-js](https://www.npmjs.com/package/kokoro-js), running on the reader's own computer. The library and model (325 MB) are fetched from jsDelivr and Hugging Face only when a natural voice is chosen.
 
 Each chapter is a small script loaded when it is opened, so the page still works from disk. To rebuild, download the two source files named at the top of `tools/build_text.py` and run:
 

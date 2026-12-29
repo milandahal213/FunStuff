@@ -302,6 +302,15 @@ a { color: var(--pandava); }
 .gita .en { margin-top: .9rem !important; color: var(--muted); font-size: .96rem; }
 .gita .en::before { content: "Dutt: "; font-weight: 600; }
 .hide-sa .sa, .hide-lit .lit, .hide-en .en { display: none; }
+.storyview .en { font-size: 1.14rem; line-height: 1.75; max-width: 66ch; margin: 0 0 1.15rem !important; }
+.storyview .gita .en { color: var(--ink); font-size: 1.14rem; }
+.storyview .gita .en::before { content: none; }
+.storyview .pager { margin-top: 2rem; }
+.s.target { background: var(--panel); box-shadow: 0 0 0 .3rem var(--panel); }
+.s.speaking { background: color-mix(in srgb, var(--kuru) 28%, transparent); border-radius: 3px; color: var(--ink); }
+.player { display: flex; align-items: center; gap: .5rem .7rem; flex-wrap: wrap; padding: .5rem 1.2rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.player label { color: var(--muted); font-size: .92rem; }
+.player select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .4rem; max-width: 14rem; }
 .pager { display: flex; justify-content: space-between; gap: .6rem; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 1.2rem; }
 .pager .btn { color: var(--ink); text-decoration: none; }
 
@@ -331,6 +340,8 @@ a { color: var(--pandava); }
   .textbar { position: sticky; top: 0; z-index: 2; padding: .5rem .8rem; }
   .textbar select { flex: 1 1 8rem; max-width: none; }
   .textbar .chips { margin-left: 0; }
+  .player { position: sticky; bottom: 0; z-index: 2; order: 3; padding: .5rem .8rem; border-top: 1px solid var(--line); border-bottom: 0; }
+  .player select { max-width: 9rem; }
   .textscroll { overflow: visible; padding: 1.3rem 1rem 2.4rem; }
   .bookitem summary { grid-template-columns: 1.6rem minmax(0, 1fr) auto; }
   .bookitem .bmean { grid-column: 2 / -1; grid-row: 2; }
